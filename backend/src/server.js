@@ -1,0 +1,45 @@
+import express from "express";
+import cors from "cors";
+import helmet from "helmet";
+import morgan from "morgan";
+import apiRouter from "./routes/index.js";
+import { env } from "./config/env.js";
+
+const app = express();
+const localhostOriginPattern = /^http:\/\/localhost:\d+$/;
+const allowedOrigins = new Set(env.clientUrls);
+
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      if (!origin) {
+        return callback(null, true);
+      }
+
+      if (allowedOrigins.has(origin) || localhostOriginPattern.test(origin)) {
+        return callback(null, true);
+      }
+
+      return callback(new Error(`CORS blocked for origin: ${origin}`));
+    },
+    credentials: true,
+  }),
+);
+app.use(helmet());
+app.use(express.json({ limit: "10mb" }));
+app.use(express.urlencoded({ extended: true }));
+app.use(morgan("dev"));
+
+app.use("/api", apiRouter);
+
+app.use((err, _req, res, _next) => {
+  console.error(err);
+  if (err?.name === "ZodError") {
+    return res.status(400).json({ message: "Validation error", details: err.errors });
+  }
+  return res.status(500).json({ message: err?.message || "Internal server error" });
+});
+
+app.listen(env.port, () => {
+  console.log(`LMS backend running on http://localhost:${env.port}`);
+});
