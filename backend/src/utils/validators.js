@@ -6,6 +6,13 @@ export const syncUserSchema = z.object({
   photoURL: z.string().optional().default(""),
 });
 
+export const firebaseLoginSchema = z.object({
+  idToken: z.string().min(10),
+  role: z.enum(["admin", "instructor", "student"]).optional(),
+  displayName: z.string().optional(),
+  photoURL: z.string().optional(),
+});
+
 export const faceDescriptorSchema = z
   .array(z.number().finite())
   .length(128, "Face descriptor must contain 128 values");

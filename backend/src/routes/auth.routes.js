@@ -1,8 +1,9 @@
 import { Router } from "express";
 import crypto from "crypto";
 import { asyncHandler } from "../utils/async-handler.js";
-import { requireAuth } from "../middleware/auth.js";
+import { createAppToken, requireAuth } from "../middleware/auth.js";
 import {
+  firebaseLoginSchema,
   faceEnrollSchema,
   faceVerifySchema,
   syncUserSchema,
@@ -90,8 +91,56 @@ const verifyAuthToken = async (req, res, next) => {
 };
 
 router.post(
+  "/firebase-login",
+  asyncHandler(async (req, res) => {
+    const payload = firebaseLoginSchema.parse(req.body);
+    const decoded = await auth.verifyIdToken(payload.idToken);
+    const existing = await getDoc("users", decoded.uid);
+
+    const requestedRole = payload.role ?? "student";
+    if (!existing && requestedRole === "admin") {
+      return res.status(403).json({ message: "Admin signup is disabled" });
+    }
+
+    const resolvedRole = existing?.role ?? requestedRole;
+    const resolvedStatus =
+      existing?.status ?? (resolvedRole === "instructor" ? "pending" : "active");
+
+    const userData = {
+      uid: decoded.uid,
+      email: decoded.email ?? "",
+      role: resolvedRole,
+      displayName:
+        payload.displayName ?? existing?.displayName ?? decoded.name ?? decoded.email ?? "User",
+      photoURL: payload.photoURL ?? existing?.photoURL ?? decoded.picture ?? "",
+      status: resolvedStatus,
+      lastLoginAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+
+    await db.collection("users").doc(decoded.uid).set(
+      {
+        ...userData,
+        createdAt: existing?.createdAt ?? new Date().toISOString(),
+      },
+      { merge: true },
+    );
+
+    const user = await getDoc("users", decoded.uid);
+    const token = createAppToken({
+      uid: decoded.uid,
+      email: decoded.email ?? "",
+      role: user.role,
+      status: user.status,
+    });
+
+    return res.json({ token, user });
+  }),
+);
+
+router.post(
   "/sync-user",
-  verifyAuthToken,
+  requireAuth,
   asyncHandler(async (req, res) => {
     const payload = syncUserSchema.parse(req.body);
     const existing = await getDoc("users", req.user.uid);
@@ -130,7 +179,7 @@ router.post(
 
 router.post(
   "/face-enroll",
-  verifyAuthToken,
+  requireAuth,
   asyncHandler(async (req, res) => {
     const payload = faceEnrollSchema.parse(req.body);
     const encrypted = encryptDescriptor(payload.descriptor);
@@ -155,7 +204,7 @@ router.post(
 
 router.post(
   "/face-verify",
-  verifyAuthToken,
+  requireAuth,
   asyncHandler(async (req, res) => {
     const payload = faceVerifySchema.parse(req.body);
     const user = await getDoc("users", req.user.uid);

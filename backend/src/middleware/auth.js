@@ -1,4 +1,16 @@
-import { auth, db } from "../lib/firebase-admin.js";
+import jwt from "jsonwebtoken";
+import { db } from "../lib/firebase-admin.js";
+import { env } from "../config/env.js";
+
+const requireJwtSecret = () => {
+  if (!env.jwtSecret) {
+    throw new Error("JWT_SECRET is not configured");
+  }
+  return env.jwtSecret;
+};
+
+export const createAppToken = (payload) =>
+  jwt.sign(payload, requireJwtSecret(), { expiresIn: env.jwtExpiresIn });
 
 export const requireAuth = async (req, res, next) => {
   try {
@@ -8,7 +20,7 @@ export const requireAuth = async (req, res, next) => {
     }
 
     const token = bearer.slice(7);
-    const decoded = await auth.verifyIdToken(token);
+    const decoded = jwt.verify(token, requireJwtSecret());
     const userDoc = await db.collection("users").doc(decoded.uid).get();
 
     if (!userDoc.exists) {

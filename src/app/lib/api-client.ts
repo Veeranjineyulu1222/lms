@@ -1,4 +1,4 @@
-import { firebaseAuth, waitForAuthReady, waitForCurrentUser } from "./firebase";
+import axios from "axios";
 
 const trimTrailingSlash = (value: string) => value.replace(/\/+$/, "");
 
@@ -22,59 +22,66 @@ const resolveApiBaseUrl = () => {
 
 const API_BASE_URL = resolveApiBaseUrl();
 
-const executeRequest = async (path: string, token: string | undefined, options: RequestInit = {}) => {
-  const isFormData = options.body instanceof FormData;
-  const shouldSetJsonHeader = !isFormData && options.body !== undefined;
+const http = axios.create({
+  baseURL: API_BASE_URL,
+});
 
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    ...options,
-    headers: {
-      ...(shouldSetJsonHeader ? { "Content-Type": "application/json" } : {}),
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(options.headers ?? {}),
-    },
-  });
-
-  if (!response.ok) {
-    const errorData = await response.json().catch(() => ({ message: "API request failed" }));
-    throw new Error(errorData.message || "API request failed");
+http.interceptors.request.use((config) => {
+  const token = localStorage.getItem("token");
+  if (token) {
+    config.headers = config.headers ?? {};
+    config.headers.Authorization = `Bearer ${token}`;
   }
+  return config;
+});
 
-  if (response.status === 204) return null;
-  return response.json();
-};
-
-const request = async (path: string, options: RequestInit = {}) => {
-  await waitForAuthReady();
-  const user = firebaseAuth.currentUser ?? (await waitForCurrentUser());
-  const token = await user?.getIdToken();
-  return executeRequest(path, token, options);
-};
-
-// Used when the Firebase User object is already available (e.g. right after sign-in/sign-up)
-// so we don't race the global currentUser singleton.
-const requestAs = async (firebaseUser: { getIdToken: () => Promise<string> }, path: string, options: RequestInit = {}) => {
-  const token = await firebaseUser.getIdToken();
-  return executeRequest(path, token, options);
+const toError = (error: unknown) => {
+  if (axios.isAxiosError(error)) {
+    const message = error.response?.data?.message;
+    return new Error(typeof message === "string" ? message : "API request failed");
+  }
+  return error instanceof Error ? error : new Error("API request failed");
 };
 
 export const apiClient = {
-  get: (path: string) => request(path, { method: "GET" }),
-  post: (path: string, body?: unknown) =>
-    request(path, {
-      method: "POST",
-      body: body instanceof FormData ? body : JSON.stringify(body ?? {}),
-    }),
-  patch: (path: string, body?: unknown) =>
-    request(path, {
-      method: "PATCH",
-      body: body instanceof FormData ? body : JSON.stringify(body ?? {}),
-    }),
-  delete: (path: string) => request(path, { method: "DELETE" }),
-  // Token-pinned variants — pass the Firebase User directly to avoid currentUser race
-  postAs: (firebaseUser: { getIdToken: () => Promise<string> }, path: string, body?: unknown) =>
-    requestAs(firebaseUser, path, {
-      method: "POST",
-      body: body instanceof FormData ? body : JSON.stringify(body ?? {}),
-    }),
+  get: async (path: string) => {
+    try {
+      const response = await http.get(path);
+      return response.data;
+    } catch (error) {
+      throw toError(error);
+    }
+  },
+  post: async (path: string, body?: unknown) => {
+    try {
+      const response = await http.post(path, body ?? {});
+      return response.data;
+    } catch (error) {
+      throw toError(error);
+    }
+  },
+  patch: async (path: string, body?: unknown) => {
+    try {
+      const response = await http.patch(path, body ?? {});
+      return response.data;
+    } catch (error) {
+      throw toError(error);
+    }
+  },
+  delete: async (path: string) => {
+    try {
+      const response = await http.delete(path);
+      return response.data;
+    } catch (error) {
+      throw toError(error);
+    }
+  },
+  postPublic: async (path: string, body?: unknown) => {
+    try {
+      const response = await axios.post(`${API_BASE_URL}${path}`, body ?? {});
+      return response.data;
+    } catch (error) {
+      throw toError(error);
+    }
+  },
 };

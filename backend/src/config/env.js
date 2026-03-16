@@ -24,6 +24,8 @@ export const env = {
   port: Number(process.env.PORT ?? 5000),
   clientUrl: process.env.CLIENT_URL ?? defaultClientUrls[0],
   clientUrls: configuredClientUrls.length > 0 ? configuredClientUrls : defaultClientUrls,
+  jwtSecret: process.env.JWT_SECRET ?? "",
+  jwtExpiresIn: process.env.JWT_EXPIRES_IN ?? "7d",
   faceDistanceThreshold: Number(process.env.FACE_DISTANCE_THRESHOLD ?? 0.48),
   faceDescriptorSecret: process.env.FACE_DESCRIPTOR_SECRET ?? "",
   firebaseProjectId: process.env.FIREBASE_PROJECT_ID ?? "",
