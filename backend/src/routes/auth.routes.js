@@ -70,23 +70,14 @@ const euclideanDistance = (a, b) => {
   return Math.sqrt(squaredSum);
 };
 
-// Custom middleware that allows users to sync even if they don't exist in Firestore yet (for new signups)
-const verifyAuthToken = async (req, res, next) => {
+const decodeTokenPayload = (idToken = "") => {
   try {
-    const bearer = req.headers.authorization;
-    if (!bearer || !bearer.startsWith("Bearer ")) {
-      return res.status(401).json({ message: "Missing auth token" });
-    }
-
-    const token = bearer.slice(7);
-    const decoded = await auth.verifyIdToken(token);
-    req.user = {
-      uid: decoded.uid,
-      email: decoded.email,
-    };
-    next();
-  } catch (error) {
-    return res.status(401).json({ message: "Invalid or expired token" });
+    const payloadSegment = idToken.split(".")[1];
+    if (!payloadSegment) return null;
+    const decodedJson = Buffer.from(payloadSegment, "base64url").toString("utf8");
+    return JSON.parse(decodedJson);
+  } catch {
+    return null;
   }
 };
 
@@ -94,7 +85,29 @@ router.post(
   "/firebase-login",
   asyncHandler(async (req, res) => {
     const payload = firebaseLoginSchema.parse(req.body);
-    const decoded = await auth.verifyIdToken(payload.idToken);
+    let decoded;
+
+    try {
+      decoded = await auth.verifyIdToken(payload.idToken);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Invalid Firebase ID token";
+      const tokenPayload = decodeTokenPayload(payload.idToken);
+
+      if (message.includes("incorrect \"aud\" (audience) claim")) {
+        return res.status(401).json({
+          message:
+            "Firebase project mismatch between frontend token and backend service account configuration",
+          details: {
+            expectedProjectId: env.firebaseProjectId,
+            tokenAudience: tokenPayload?.aud ?? null,
+            tokenIssuer: tokenPayload?.iss ?? null,
+          },
+        });
+      }
+
+      return res.status(401).json({ message: "Invalid or expired Firebase ID token", details: message });
+    }
+
     const existing = await getDoc("users", decoded.uid);
 
     const requestedRole = payload.role ?? "student";

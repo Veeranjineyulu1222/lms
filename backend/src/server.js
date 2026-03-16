@@ -7,24 +7,30 @@ import { env } from "./config/env.js";
 
 const app = express();
 const localhostOriginPattern = /^http:\/\/localhost:\d+$/;
-const allowedOrigins = new Set(env.clientUrls);
+const normalizeOrigin = (value = "") => String(value).trim().replace(/\/+$/, "");
+const allowedOrigins = new Set(env.clientUrls.map(normalizeOrigin));
 
-app.use(
-  cors({
-    origin: (origin, callback) => {
-      if (!origin) {
-        return callback(null, true);
-      }
+const corsOptions = {
+  origin: (origin, callback) => {
+    if (!origin) {
+      return callback(null, true);
+    }
 
-      if (allowedOrigins.has(origin) || localhostOriginPattern.test(origin)) {
-        return callback(null, true);
-      }
+    const normalizedOrigin = normalizeOrigin(origin);
 
-      return callback(new Error(`CORS blocked for origin: ${origin}`));
-    },
-    credentials: true,
-  }),
-);
+    if (allowedOrigins.has(normalizedOrigin) || localhostOriginPattern.test(normalizedOrigin)) {
+      return callback(null, true);
+    }
+
+    return callback(new Error(`CORS blocked for origin: ${normalizedOrigin}`));
+  },
+  credentials: true,
+  methods: ["GET", "HEAD", "PUT", "PATCH", "POST", "DELETE", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "Authorization"],
+};
+
+app.use(cors(corsOptions));
+app.options("*", cors(corsOptions));
 app.use(helmet());
 app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ extended: true }));
