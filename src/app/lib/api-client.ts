@@ -22,10 +22,7 @@ const resolveApiBaseUrl = () => {
 
 const API_BASE_URL = resolveApiBaseUrl();
 
-const request = async (path: string, options: RequestInit = {}) => {
-  await waitForAuthReady();
-  const user = firebaseAuth.currentUser ?? (await waitForCurrentUser());
-  const token = await user?.getIdToken();
+const executeRequest = async (path: string, token: string | undefined, options: RequestInit = {}) => {
   const isFormData = options.body instanceof FormData;
   const shouldSetJsonHeader = !isFormData && options.body !== undefined;
 
@@ -47,6 +44,20 @@ const request = async (path: string, options: RequestInit = {}) => {
   return response.json();
 };
 
+const request = async (path: string, options: RequestInit = {}) => {
+  await waitForAuthReady();
+  const user = firebaseAuth.currentUser ?? (await waitForCurrentUser());
+  const token = await user?.getIdToken();
+  return executeRequest(path, token, options);
+};
+
+// Used when the Firebase User object is already available (e.g. right after sign-in/sign-up)
+// so we don't race the global currentUser singleton.
+const requestAs = async (firebaseUser: { getIdToken: () => Promise<string> }, path: string, options: RequestInit = {}) => {
+  const token = await firebaseUser.getIdToken();
+  return executeRequest(path, token, options);
+};
+
 export const apiClient = {
   get: (path: string) => request(path, { method: "GET" }),
   post: (path: string, body?: unknown) =>
@@ -60,4 +71,10 @@ export const apiClient = {
       body: body instanceof FormData ? body : JSON.stringify(body ?? {}),
     }),
   delete: (path: string) => request(path, { method: "DELETE" }),
+  // Token-pinned variants — pass the Firebase User directly to avoid currentUser race
+  postAs: (firebaseUser: { getIdToken: () => Promise<string> }, path: string, body?: unknown) =>
+    requestAs(firebaseUser, path, {
+      method: "POST",
+      body: body instanceof FormData ? body : JSON.stringify(body ?? {}),
+    }),
 };
