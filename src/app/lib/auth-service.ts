@@ -18,6 +18,7 @@ export interface SyncedUser {
   email: string;
   displayName: string;
   role: UserRole;
+  status?: string;
 }
 
 const getCurrentProfile = async () => {
@@ -62,6 +63,8 @@ const verifyFaceDescriptor = async (descriptor: number[]) => {
 
 const faceMismatchMessage =
   "Face verification mismatch. Do not try to log in to another user's account.";
+export const instructorRejectedMessage =
+  "Admin rejected your instructor request please try again";
 
 const verifyOrEnrollFaceDescriptor = async (descriptor: number[]) => {
   try {
@@ -93,6 +96,12 @@ export const authService = {
   async signInWithEmail(email: string, password: string, descriptor?: number[]) {
     const result = await signInWithEmailAndPassword(firebaseAuth, email, password);
     const profile = await getCurrentProfile();
+
+    if (profile?.role === "instructor" && profile?.status === "rejected") {
+      await signOut(firebaseAuth);
+      throw new Error(instructorRejectedMessage);
+    }
+
     const isAdmin = profile?.role === "admin";
 
     if (!isAdmin && (!descriptor || descriptor.length !== 128)) {
@@ -179,6 +188,11 @@ export const authService = {
   async signInWithGoogle(role: UserRole = "student", descriptor?: number[]) {
     const result = await signInWithPopup(firebaseAuth, googleProvider);
     const profile = await getCurrentProfile();
+
+    if (profile?.role === "instructor" && profile?.status === "rejected") {
+      await signOut(firebaseAuth);
+      throw new Error(instructorRejectedMessage);
+    }
 
     const isAdmin = profile?.role === "admin";
     if (!isAdmin && (!descriptor || descriptor.length !== 128)) {

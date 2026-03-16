@@ -1,6 +1,26 @@
 import { firebaseAuth, waitForAuthReady } from "./firebase";
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:5000/api";
+const trimTrailingSlash = (value: string) => value.replace(/\/+$/, "");
+
+const resolveApiBaseUrl = () => {
+  const configuredBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim();
+
+  if (configuredBaseUrl) {
+    return trimTrailingSlash(configuredBaseUrl);
+  }
+
+  if (typeof window !== "undefined") {
+    const hostname = window.location.hostname.toLowerCase();
+
+    if (hostname === "easysmartlearningwithveeru.tech" || hostname.endsWith(".vercel.app")) {
+      return "https://api.easysmartlearningwithveeru.tech/api";
+    }
+  }
+
+  return "http://localhost:5000/api";
+};
+
+const API_BASE_URL = resolveApiBaseUrl();
 
 const request = async (path: string, options: RequestInit = {}) => {
   await waitForAuthReady();

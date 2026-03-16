@@ -5,6 +5,7 @@ const resend = env.resendApiKey ? new Resend(env.resendApiKey) : null;
 const fallbackFrom = "LMS <onboarding@resend.dev>";
 const isSandboxFrom = (fromValue = "") => String(fromValue).toLowerCase().includes("onboarding@resend.dev");
 const isPlaceholderFrom = (fromValue = "") => /yourdomain\.com|example\.com/i.test(String(fromValue));
+const hasCustomFrom = (fromValue = "") => Boolean(fromValue) && !isSandboxFrom(fromValue) && !isPlaceholderFrom(fromValue);
 
 const send = async ({ to, subject, html }) => {
   if (!resend) return { ok: false, error: "RESEND_API_KEY missing" };
@@ -13,6 +14,7 @@ const send = async ({ to, subject, html }) => {
   const primaryFrom = configuredFrom && !isPlaceholderFrom(configuredFrom)
     ? configuredFrom
     : fallbackFrom;
+  const canFallbackToSandbox = !hasCustomFrom(configuredFrom);
 
   try {
     const response = await resend.emails.send({
@@ -30,7 +32,7 @@ const send = async ({ to, subject, html }) => {
       error,
     });
 
-    if (primaryFrom !== fallbackFrom) {
+    if (canFallbackToSandbox && primaryFrom !== fallbackFrom) {
       try {
         const fallbackResponse = await resend.emails.send({
           from: fallbackFrom,

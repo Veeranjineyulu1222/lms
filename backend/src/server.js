@@ -30,6 +30,23 @@ app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ extended: true }));
 app.use(morgan("dev"));
 
+app.get("/", (_req, res) => {
+  res.json({
+    status: "ok",
+    service: "lms-backend",
+    api: "/api",
+    health: "/api/health",
+  });
+});
+
+app.get("/api", (_req, res) => {
+  res.json({
+    status: "ok",
+    service: "lms-backend",
+    health: "/api/health",
+  });
+});
+
 app.use("/api", apiRouter);
 
 app.use((err, _req, res, _next) => {
@@ -41,5 +58,5 @@ app.use((err, _req, res, _next) => {
 });
 
 app.listen(env.port, () => {
-  console.log(`LMS backend running on http://localhost:${env.port}`);
+  console.log(`LMS backend running on port ${env.port}`);
 });

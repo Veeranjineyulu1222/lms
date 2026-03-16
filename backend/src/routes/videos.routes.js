@@ -9,6 +9,47 @@ const router = Router();
 
 router.use(requireAuth);
 
+const syncEnrollmentProgress = async (studentId, videoId) => {
+  const video = await getDoc("videos", videoId);
+  if (!video?.courseId) {
+    return;
+  }
+
+  const courseVideos = (await listDocs("videos", [["courseId", "==", video.courseId]])).filter(
+    (item) => !item.isDeleted,
+  );
+
+  const enrollments = await listDocs("enrollments", [
+    ["courseId", "==", video.courseId],
+    ["studentId", "==", studentId],
+  ]);
+
+  if (!enrollments[0]) {
+    return;
+  }
+
+  const totalVideos = courseVideos.length;
+  if (totalVideos === 0) {
+    await updateDoc("enrollments", enrollments[0].id, { progressPercent: 0 });
+    return;
+  }
+
+  const videoIdSet = new Set(courseVideos.map((item) => item.id));
+  const allProgress = await listDocs("video_progress", [["studentId", "==", studentId]]);
+  const completedVideos = allProgress.filter(
+    (item) => videoIdSet.has(item.videoId) && Boolean(item.antiSkipPassed),
+  ).length;
+
+  const progressPercent = Math.min(100, Math.round((completedVideos / totalVideos) * 100));
+
+  await updateDoc("enrollments", enrollments[0].id, {
+    progressPercent,
+    ...(progressPercent >= 100
+      ? { completedAt: new Date().toISOString() }
+      : { completedAt: null }),
+  });
+};
+
 router.post(
   "/upload",
   requireRoles("instructor", "admin"),
@@ -152,9 +193,14 @@ router.post(
         studentId: req.user.uid,
         resumeAt: payload.watchedSeconds,
         antiSkipPassed: payload.antiSkipPassed && payload.watchedSeconds <= payload.totalSeconds,
+        completed:
+          Boolean(payload.completed) ||
+          (payload.antiSkipPassed && payload.watchedSeconds <= payload.totalSeconds),
       },
       progressDocId,
     );
+
+    await syncEnrollmentProgress(req.user.uid, payload.videoId);
 
     res.status(201).json(progress);
   }),
@@ -188,6 +234,8 @@ router.post(
     if (progress[0]) {
       await updateDoc("video_progress", progress[0].id, { antiSkipPassed: passed });
     }
+
+    await syncEnrollmentProgress(req.user.uid, req.params.videoId);
 
     res.json({ antiSkipPassed: passed });
   }),

@@ -8,7 +8,7 @@ interface FaceAuthCaptureProps {
   captureLabel?: string;
   sampleCount?: number;
   disabled?: boolean;
-  onDescriptorReady: (descriptor: number[]) => void;
+  onDescriptorReady: (descriptor: number[] | null) => void;
 }
 
 export function FaceAuthCapture({
@@ -88,6 +88,9 @@ export function FaceAuthCapture({
       return;
     }
 
+    onDescriptorReady(null);
+    setAccepted(false);
+
     setBusy(true);
     setStatus("Capturing face and generating secure descriptor...");
     try {
@@ -155,6 +158,7 @@ export function FaceAuthCapture({
     setPreviewImage(null);
     setPendingDescriptor(null);
     setAccepted(false);
+    onDescriptorReady(null);
     setCameraReady(false);
     setShouldReopenCamera(true);
     setStatus("Re-opening camera...");

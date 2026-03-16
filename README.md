@@ -21,6 +21,9 @@ From project root:
 Optional frontend env:
 - `VITE_API_BASE_URL=http://localhost:5000/api`
 
+Production frontend env:
+- `VITE_API_BASE_URL=https://api.easysmartlearningwithveeru.tech/api`
+
 ## 2) Backend setup
 
 From project root:
@@ -32,6 +35,7 @@ From project root:
 3. Fill required variables:
   - `PORT=5000`
   - `CLIENT_URL=http://localhost:5173`
+  - `CLIENT_URLS=http://localhost:5173,http://localhost:5174,https://easysmartlearningwithveeru.tech,https://www.easysmartlearningwithveeru.tech`
   - `FIREBASE_PROJECT_ID=user-managment-ba5af`
   - `FIREBASE_CLIENT_EMAIL=<service-account-client-email>`
   - `FIREBASE_PRIVATE_KEY=<service-account-private-key-with-escaped-newlines>`
@@ -42,6 +46,11 @@ From project root:
   - `CLOUDINARY_API_SECRET=<your-cloudinary-api-secret>`
 4. Start backend:
   - `npm run dev:backend`
+
+Production backend notes:
+- Keep `CLIENT_URLS` set in Render so CORS explicitly allows the deployed frontend domain.
+- `GET /` and `GET /api` now return a small JSON status response.
+- Use `GET /api/health` for uptime checks.
 
 ## 3) Implemented backend features
 

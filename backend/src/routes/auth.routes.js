@@ -100,13 +100,17 @@ router.post(
       return res.status(403).json({ message: "Admin signup is disabled" });
     }
 
+    const resolvedRole = existing?.role ?? payload.role;
+    const resolvedStatus =
+      existing?.status ?? (resolvedRole === "instructor" ? "pending" : "active");
+
     const userData = {
       uid: req.user.uid,
       email: req.user.email,
-      role: existing?.role ?? payload.role,
+      role: resolvedRole,
       displayName: payload.displayName,
       photoURL: payload.photoURL,
-      status: "active",
+      status: resolvedStatus,
       lastLoginAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };

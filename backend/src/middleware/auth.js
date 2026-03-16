@@ -38,5 +38,16 @@ export const requireRoles = (...roles) => (req, res, next) => {
     });
   }
 
+  if (
+    req.user.role === "instructor" &&
+    roles.includes("instructor") &&
+    req.user.status !== "active"
+  ) {
+    return res.status(403).json({
+      message:
+        "Your request is under review please wait till admin accepts your request",
+    });
+  }
+
   next();
 };

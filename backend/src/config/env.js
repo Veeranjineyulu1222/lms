@@ -8,12 +8,22 @@ const splitCsv = (value = "") =>
     .split(",")
     .map((item) => item.trim())
     .filter(Boolean);
+const defaultClientUrls = [
+  "http://localhost:5173",
+  "http://localhost:5174",
+  "http://localhost:5175",
+  "http://localhost:5176",
+  "http://localhost:5177",
+  "https://easysmartlearningwithveeru.tech",
+  "https://www.easysmartlearningwithveeru.tech",
+];
+const configuredClientUrls = splitCsv(process.env.CLIENT_URLS ?? process.env.CLIENT_URL ?? "");
 
 export const env = {
   nodeEnv: process.env.NODE_ENV ?? "development",
   port: Number(process.env.PORT ?? 5000),
-  clientUrl: process.env.CLIENT_URL ?? "http://localhost:5173",
-  clientUrls: splitCsv(process.env.CLIENT_URLS ?? process.env.CLIENT_URL ?? ""),
+  clientUrl: process.env.CLIENT_URL ?? defaultClientUrls[0],
+  clientUrls: configuredClientUrls.length > 0 ? configuredClientUrls : defaultClientUrls,
   faceDistanceThreshold: Number(process.env.FACE_DISTANCE_THRESHOLD ?? 0.48),
   faceDescriptorSecret: process.env.FACE_DESCRIPTOR_SECRET ?? "",
   firebaseProjectId: process.env.FIREBASE_PROJECT_ID ?? "",

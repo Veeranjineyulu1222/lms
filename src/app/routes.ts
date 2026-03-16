@@ -12,6 +12,8 @@ import { InstructorQuizzes } from "./pages/instructor/instructor-quizzes";
 import { InstructorLiveClasses } from "./pages/instructor/instructor-live-classes";
 import { InstructorForum } from "./pages/instructor/instructor-forum";
 import { InstructorAnalytics } from "./pages/instructor/instructor-analytics";
+import { InstructorReview } from "./pages/instructor/instructor-review";
+import { InstructorRejected } from "./pages/instructor/instructor-rejected";
 import { StudentDashboard } from "./pages/student/student-dashboard";
 import { StudentCourses } from "./pages/student/student-courses";
 import { StudentCourseDetail } from "./pages/student/student-course-detail";
@@ -54,6 +56,14 @@ export const router = createBrowserRouter([
   {
     path: "/instructor",
     Component: InstructorDashboard,
+  },
+  {
+    path: "/instructor/review",
+    Component: InstructorReview,
+  },
+  {
+    path: "/instructor/rejected",
+    Component: InstructorRejected,
   },
   {
     path: "/instructor/courses",

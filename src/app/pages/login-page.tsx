@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { GraduationCap } from "lucide-react";
-import { authService } from "../lib/auth-service";
+import { authService, instructorRejectedMessage } from "../lib/auth-service";
 import { getRoleHomeRoute } from "../lib/role-route";
 import { FaceAuthCapture } from "../components/face-auth-capture";
 
@@ -30,9 +30,14 @@ export function LoginPage() {
     setLoading(true);
     try {
       const user = await authService.signInWithEmail(email, password, faceDescriptor);
-      navigate(getRoleHomeRoute(user.role));
+      navigate(getRoleHomeRoute(user.role, user.status));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Login failed");
+      const message = err instanceof Error ? err.message : "Login failed";
+      if (message === instructorRejectedMessage) {
+        navigate("/instructor/rejected");
+        return;
+      }
+      setError(message);
     } finally {
       setLoading(false);
     }
@@ -49,9 +54,14 @@ export function LoginPage() {
     setLoading(true);
     try {
       const user = await authService.signInWithGoogle("student", faceDescriptor);
-      navigate(getRoleHomeRoute(user.role));
+      navigate(getRoleHomeRoute(user.role, user.status));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Google sign-in failed");
+      const message = err instanceof Error ? err.message : "Google sign-in failed";
+      if (message === instructorRejectedMessage) {
+        navigate("/instructor/rejected");
+        return;
+      }
+      setError(message);
     } finally {
       setLoading(false);
     }

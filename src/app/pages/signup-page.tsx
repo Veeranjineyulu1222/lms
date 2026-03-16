@@ -46,7 +46,7 @@ export function SignupPage() {
         role,
         descriptor: faceDescriptor,
       });
-      navigate(getRoleHomeRoute(user.role));
+      navigate(getRoleHomeRoute(user.role, user.status));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Signup failed");
     } finally {
@@ -72,7 +72,7 @@ export function SignupPage() {
         role,
         descriptor: faceDescriptor,
       });
-      navigate(getRoleHomeRoute(user.role));
+      navigate(getRoleHomeRoute(user.role, user.status));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Google sign-up failed");
     } finally {

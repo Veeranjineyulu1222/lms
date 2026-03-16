@@ -60,6 +60,88 @@ router.post(
   }),
 );
 
+router.patch(
+  "/instructors/:id/approve",
+  requireRoles("admin"),
+  asyncHandler(async (req, res) => {
+    const instructor = await getDoc("users", req.params.id);
+    if (!instructor || instructor.role !== "instructor") {
+      return res.status(404).json({ message: "Instructor not found" });
+    }
+
+    const updated = await updateDoc("users", req.params.id, {
+      status: "active",
+      approvedAt: new Date().toISOString(),
+      approvedBy: req.user.uid,
+    });
+
+    res.json(updated);
+  }),
+);
+
+router.patch(
+  "/instructors/:id/reject",
+  requireRoles("admin"),
+  asyncHandler(async (req, res) => {
+    const instructor = await getDoc("users", req.params.id);
+    if (!instructor || instructor.role !== "instructor") {
+      return res.status(404).json({ message: "Instructor not found" });
+    }
+
+    const updated = await updateDoc("users", req.params.id, {
+      status: "rejected",
+      rejectedAt: new Date().toISOString(),
+      rejectedBy: req.user.uid,
+    });
+
+    res.json(updated);
+  }),
+);
+
+router.patch(
+  "/instructors/:id",
+  requireRoles("admin"),
+  asyncHandler(async (req, res) => {
+    const instructor = await getDoc("users", req.params.id);
+    if (!instructor || instructor.role !== "instructor") {
+      return res.status(404).json({ message: "Instructor not found" });
+    }
+
+    const updates = {
+      ...(req.body.displayName ? { displayName: String(req.body.displayName) } : {}),
+      ...(req.body.email ? { email: String(req.body.email) } : {}),
+      ...(req.body.status ? { status: String(req.body.status) } : {}),
+    };
+
+    if (!Object.keys(updates).length) {
+      return res.status(400).json({ message: "No valid fields provided" });
+    }
+
+    const updated = await updateDoc("users", req.params.id, updates);
+    res.json(updated);
+  }),
+);
+
+router.delete(
+  "/instructors/:id",
+  requireRoles("admin"),
+  asyncHandler(async (req, res) => {
+    const instructor = await getDoc("users", req.params.id);
+    if (!instructor || instructor.role !== "instructor") {
+      return res.status(404).json({ message: "Instructor not found" });
+    }
+
+    await deleteDoc("users", req.params.id);
+    try {
+      await firebaseAuth.deleteUser(req.params.id);
+    } catch (error) {
+      console.error("Failed to delete Firebase user", error);
+    }
+
+    res.status(204).send();
+  }),
+);
+
 router.get(
   "/instructor/my-courses",
   requireRoles("instructor"),
