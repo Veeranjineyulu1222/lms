@@ -32,3 +32,26 @@ export const waitForAuthReady = () => {
 
   return authReadyPromise;
 };
+
+export const waitForCurrentUser = (timeoutMs = 5000) => {
+  if (firebaseAuth.currentUser) {
+    return Promise.resolve(firebaseAuth.currentUser);
+  }
+
+  return new Promise<typeof firebaseAuth.currentUser>((resolve) => {
+    const timeoutId = window.setTimeout(() => {
+      unsubscribe();
+      resolve(firebaseAuth.currentUser);
+    }, timeoutMs);
+
+    const unsubscribe = onAuthStateChanged(firebaseAuth, (user) => {
+      if (!user) {
+        return;
+      }
+
+      window.clearTimeout(timeoutId);
+      unsubscribe();
+      resolve(user);
+    });
+  });
+};

@@ -1,4 +1,4 @@
-import { firebaseAuth, waitForAuthReady } from "./firebase";
+import { firebaseAuth, waitForAuthReady, waitForCurrentUser } from "./firebase";
 
 const trimTrailingSlash = (value: string) => value.replace(/\/+$/, "");
 
@@ -24,7 +24,8 @@ const API_BASE_URL = resolveApiBaseUrl();
 
 const request = async (path: string, options: RequestInit = {}) => {
   await waitForAuthReady();
-  const token = await firebaseAuth.currentUser?.getIdToken();
+  const user = firebaseAuth.currentUser ?? (await waitForCurrentUser());
+  const token = await user?.getIdToken();
   const isFormData = options.body instanceof FormData;
   const shouldSetJsonHeader = !isFormData && options.body !== undefined;
 
