@@ -2,10 +2,11 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
-import { GraduationCap } from "lucide-react";
+import { GraduationCap, Loader2 } from "lucide-react";
 import { authService, UserRole } from "../lib/auth-service";
 import { getRoleHomeRoute } from "../lib/role-route";
 import { FaceAuthCapture } from "../components/face-auth-capture";
+import { toast } from "sonner";
 
 type SignupMethod = "email" | "google";
 
@@ -46,9 +47,12 @@ export function SignupPage() {
         role,
         descriptor: faceDescriptor,
       });
+      toast.success("Account created successfully");
       navigate(getRoleHomeRoute(user.role, user.status));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Signup failed");
+      const message = err instanceof Error ? err.message : "Signup failed";
+      toast.error(message);
+      setError(message);
     } finally {
       setLoading(false);
     }
@@ -72,9 +76,12 @@ export function SignupPage() {
         role,
         descriptor: faceDescriptor,
       });
+      toast.success("Account created successfully");
       navigate(getRoleHomeRoute(user.role, user.status));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Google sign-up failed");
+      const message = err instanceof Error ? err.message : "Google sign-up failed";
+      toast.error(message);
+      setError(message);
     } finally {
       setLoading(false);
     }
@@ -293,7 +300,7 @@ export function SignupPage() {
                   type="submit"
                   disabled={loading || !faceDescriptor}
                 >
-                  {loading ? "Creating Account..." : "Create Account"}
+                  {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Creating Account...</> : "Create Account"}
                 </Button>
               )}
 
@@ -304,7 +311,7 @@ export function SignupPage() {
                   onClick={handleGoogleSignup}
                   disabled={loading || !faceDescriptor}
                 >
-                  {loading ? "Creating Google Account..." : "Create Account with Google"}
+                  {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Creating Google Account...</> : "Create Account with Google"}
                 </Button>
               )}
 

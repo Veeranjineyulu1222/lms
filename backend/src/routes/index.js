@@ -10,6 +10,7 @@ import rewardsRoutes from "./rewards.routes.js";
 import paymentsRoutes from "./payments.routes.js";
 import activityRoutes from "./activity.routes.js";
 import notificationsRoutes from "./notifications.routes.js";
+import assistantRoutes from "./assistant.routes.js";
 
 const router = Router();
 
@@ -28,5 +29,6 @@ router.use("/rewards", rewardsRoutes);
 router.use("/payments", paymentsRoutes);
 router.use("/activity", activityRoutes);
 router.use("/notifications", notificationsRoutes);
+router.use("/", assistantRoutes);
 
 export default router;

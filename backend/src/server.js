@@ -3,7 +3,9 @@ import cors from "cors";
 import helmet from "helmet";
 import morgan from "morgan";
 import apiRouter from "./routes/index.js";
-import { env } from "./config/env.js";
+import { env, validateRuntimeConfig } from "./config/env.js";
+
+validateRuntimeConfig();
 
 const app = express();
 const localhostOriginPattern = /^http:\/\/localhost:\d+$/;
@@ -60,7 +62,11 @@ app.use((err, _req, res, _next) => {
   if (err?.name === "ZodError") {
     return res.status(400).json({ message: "Validation error", details: err.errors });
   }
-  return res.status(500).json({ message: err?.message || "Internal server error" });
+  const statusCode = Number(err?.statusCode) || 500;
+  return res.status(statusCode).json({
+    message: err?.message || "Internal server error",
+    ...(err?.code ? { code: err.code } : {}),
+  });
 });
 
 app.listen(env.port, () => {

@@ -7,10 +7,12 @@
     "dev": "node --watch src/server.js",
     "start": "node src/server.js",
     "reset:firebase": "node scripts/reset-firebase.js",
-    "create:admin": "node scripts/create-admin.js"
+    "create:admin": "node scripts/create-admin.js",
+    "mark:invalid-videos": "node scripts/mark-invalid-videos.js"
   },
   "dependencies": {
     "@figma/my-make-file": "file:..",
+    "axios": "^1.8.4",
     "cloudinary": "^2.5.1",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
@@ -20,6 +22,7 @@
     "jsonwebtoken": "^9.0.3",
     "morgan": "^1.10.0",
     "multer": "^1.4.5-lts.1",
+    "openai": "^4.86.1",
     "resend": "^4.1.2",
     "zod": "^3.24.2"
   }

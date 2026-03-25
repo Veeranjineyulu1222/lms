@@ -139,7 +139,11 @@ router.post(
       { merge: true },
     );
 
-    const user = await getDoc("users", decoded.uid);
+    const user = {
+      id: decoded.uid,
+      ...userData,
+      createdAt: existing?.createdAt ?? new Date().toISOString(),
+    };
     const token = createAppToken({
       uid: decoded.uid,
       email: decoded.email ?? "",
@@ -185,7 +189,11 @@ router.post(
       { merge: true },
     );
 
-    const user = await getDoc("users", req.user.uid);
+    const user = {
+      id: req.user.uid,
+      ...userData,
+      createdAt: existing?.createdAt ?? new Date().toISOString(),
+    };
     res.json(user);
   }),
 );

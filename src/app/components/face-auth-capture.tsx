@@ -27,6 +27,7 @@ export function FaceAuthCapture({
   const [previewImage, setPreviewImage] = useState<string | null>(null);
   const [accepted, setAccepted] = useState(false);
   const [shouldReopenCamera, setShouldReopenCamera] = useState(false);
+  const [autoCaptureReady, setAutoCaptureReady] = useState(false);
   const [status, setStatus] = useState("Preparing camera and face models...");
 
   const stopActiveStream = () => {
@@ -61,6 +62,7 @@ export function FaceAuthCapture({
         streamRef.current = stream;
 
         setCameraReady(true);
+        setAutoCaptureReady(true);
         setStatus("Camera ready. Keep only your face in the frame.");
       } catch (error) {
         if (!mounted) {
@@ -98,10 +100,14 @@ export function FaceAuthCapture({
       const descriptor = await faceAuth.captureDescriptor(videoRef.current, sampleCount);
       setPreviewImage(image);
       setPendingDescriptor(descriptor);
-      setAccepted(false);
-      setStatus("Review your photo. Accept to continue or retake.");
+      onDescriptorReady(descriptor);
+      setAccepted(true);
+      setCameraReady(false);
+      setStatus("Face captured automatically. You can continue or retake.");
+      stopActiveStream();
     } catch (error) {
       setStatus(error instanceof Error ? error.message : "Face capture failed.");
+      setAutoCaptureReady(true);
     } finally {
       setBusy(false);
     }
@@ -134,6 +140,7 @@ export function FaceAuthCapture({
       const stream = await faceAuth.startCamera(videoRef.current);
       streamRef.current = stream;
       setCameraReady(true);
+      setAutoCaptureReady(true);
       setStatus("Camera ready. Capture a new face photo.");
     } catch {
       setCameraReady(false);
@@ -160,6 +167,7 @@ export function FaceAuthCapture({
     setAccepted(false);
     onDescriptorReady(null);
     setCameraReady(false);
+    setAutoCaptureReady(false);
     setShouldReopenCamera(true);
     setStatus("Re-opening camera...");
   };
@@ -172,6 +180,23 @@ export function FaceAuthCapture({
     setShouldReopenCamera(false);
     void reopenCamera();
   }, [shouldReopenCamera, previewImage]);
+
+  useEffect(() => {
+    if (!cameraReady || !autoCaptureReady || busy || disabled || previewImage) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      setAutoCaptureReady(false);
+      void captureFace();
+    }, 2300);
+
+    setStatus("Camera ready. Auto capturing in 2 seconds...");
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [cameraReady, autoCaptureReady, busy, disabled, previewImage]);
 
   return (
     <div className="space-y-3 rounded-xl border border-border p-4 bg-card/40">
@@ -192,13 +217,7 @@ export function FaceAuthCapture({
             />
           </div>
 
-          <Button
-            type="button"
-            variant="secondary"
-            className="w-full"
-            onClick={captureFace}
-            disabled={!cameraReady || busy || disabled}
-          >
+          <Button type="button" variant="secondary" className="w-full" onClick={captureFace} disabled={!cameraReady || busy || disabled}>
             {busy ? "Capturing..." : captureLabel}
           </Button>
         </>
@@ -224,7 +243,7 @@ export function FaceAuthCapture({
               type="button"
               variant="default"
               onClick={acceptPreview}
-              disabled={busy || disabled || accepted}
+              disabled={busy || disabled || !pendingDescriptor}
             >
               {accepted ? "Accepted" : "Accept Photo"}
             </Button>

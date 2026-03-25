@@ -2,10 +2,11 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
-import { GraduationCap } from "lucide-react";
+import { GraduationCap, Loader2 } from "lucide-react";
 import { authService, instructorRejectedMessage } from "../lib/auth-service";
 import { getRoleHomeRoute } from "../lib/role-route";
 import { FaceAuthCapture } from "../components/face-auth-capture";
+import { toast } from "sonner";
 
 type SignInMethod = "email" | "google";
 
@@ -30,6 +31,7 @@ export function LoginPage() {
     setLoading(true);
     try {
       const user = await authService.signInWithEmail(email, password, faceDescriptor);
+      toast.success("Login successful");
       navigate(getRoleHomeRoute(user.role, user.status));
     } catch (err) {
       const message = err instanceof Error ? err.message : "Login failed";
@@ -37,6 +39,7 @@ export function LoginPage() {
         navigate("/instructor/rejected");
         return;
       }
+      toast.error(message);
       setError(message);
     } finally {
       setLoading(false);
@@ -54,6 +57,7 @@ export function LoginPage() {
     setLoading(true);
     try {
       const user = await authService.signInWithGoogle("student", faceDescriptor);
+      toast.success("Login successful");
       navigate(getRoleHomeRoute(user.role, user.status));
     } catch (err) {
       const message = err instanceof Error ? err.message : "Google sign-in failed";
@@ -61,6 +65,7 @@ export function LoginPage() {
         navigate("/instructor/rejected");
         return;
       }
+      toast.error(message);
       setError(message);
     } finally {
       setLoading(false);
@@ -186,7 +191,7 @@ export function LoginPage() {
                   type="submit"
                   disabled={loading || !faceDescriptor}
                 >
-                  {loading ? "Signing In..." : "Sign In"}
+                  {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Signing In...</> : "Sign In"}
                 </Button>
               )}
 
@@ -197,7 +202,7 @@ export function LoginPage() {
                   onClick={handleGoogleLogin}
                   disabled={loading || !faceDescriptor}
                 >
-                  {loading ? "Signing In..." : "Sign In with Google"}
+                  {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Signing In...</> : "Sign In with Google"}
                 </Button>
               )}
 

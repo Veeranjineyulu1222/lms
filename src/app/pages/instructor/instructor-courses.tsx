@@ -3,6 +3,7 @@ import { DashboardLayout } from "../../components/dashboard-layout";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { apiClient } from "../../lib/api-client";
+import { toast } from "sonner";
 
 type Course = {
   id: string;
@@ -19,6 +20,34 @@ type Video = {
   title: string;
   secureUrl: string;
   durationSec?: number;
+  transcriptStatus?: "processing" | "ready" | "failed";
+  transcriptError?: string | null;
+};
+
+type TranscriptSegment = {
+  text: string;
+  startTime: number;
+  endTime: number;
+};
+
+type TranscriptData = {
+  videoId: string;
+  fullText: string;
+  segments: TranscriptSegment[];
+};
+
+const getTranscriptBadgeClasses = (status?: string) => {
+  if (status === "ready") return "bg-green-100 text-green-800 border-green-300";
+  if (status === "processing") return "bg-amber-100 text-amber-800 border-amber-300";
+  if (status === "failed") return "bg-red-100 text-red-800 border-red-300";
+  return "bg-muted text-muted-foreground border-border";
+};
+
+const formatTime = (seconds: number) => {
+  const safe = Math.max(0, Math.floor(seconds));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 };
 
 export function InstructorCourses() {
@@ -40,6 +69,11 @@ export function InstructorCourses() {
   const [videoUrl, setVideoUrl] = useState("");
   const [videos, setVideos] = useState<Video[]>([]);
   const [editVideo, setEditVideo] = useState<Record<string, { title: string; durationSec: string; secureUrl: string }>>({});
+  const [transcriptLoadingByVideo, setTranscriptLoadingByVideo] = useState<Record<string, boolean>>({});
+  const [transcriptViewerByVideo, setTranscriptViewerByVideo] = useState<Record<string, boolean>>({});
+  const [transcriptByVideo, setTranscriptByVideo] = useState<Record<string, TranscriptData>>({});
+  const [transcriptSearchByVideo, setTranscriptSearchByVideo] = useState<Record<string, string>>({});
+  const [transcriptSearchResultsByVideo, setTranscriptSearchResultsByVideo] = useState<Record<string, TranscriptSegment[]>>({});
 
   const fetchCourses = async () => {
     try {
@@ -85,6 +119,26 @@ export function InstructorCourses() {
     fetchVideos();
   }, [videoCourseId]);
 
+  const refreshVideos = async () => {
+    if (!videoCourseId) {
+      setVideos([]);
+      return;
+    }
+
+    const data = await apiClient.get(`/videos/course/${videoCourseId}`);
+    const list = Array.isArray(data) ? data : [];
+    setVideos(list);
+    const mapped: Record<string, { title: string; durationSec: string; secureUrl: string }> = {};
+    list.forEach((video) => {
+      mapped[video.id] = {
+        title: video.title || "",
+        durationSec: String(video.durationSec ?? 0),
+        secureUrl: video.secureUrl || "",
+      };
+    });
+    setEditVideo(mapped);
+  };
+
   const handleCreateCourse = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setLoading(true);
@@ -107,9 +161,12 @@ export function InstructorCourses() {
       setPrice("0");
       setStatus("published");
       setSuccess("Course created successfully");
+      toast.success("Course created successfully");
       await fetchCourses();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to create course");
+      const message = err instanceof Error ? err.message : "Failed to create course";
+      setError(message);
+      toast.error(message);
     } finally {
       setLoading(false);
     }
@@ -147,13 +204,13 @@ export function InstructorCourses() {
       setVideoDurationSec("0");
       setVideoFile(null);
       setVideoUrl("");
-      setSuccess("Video uploaded successfully");
-      if (videoCourseId) {
-        const refreshed = await apiClient.get(`/videos/course/${videoCourseId}`);
-        setVideos(Array.isArray(refreshed) ? refreshed : []);
-      }
+      setSuccess("Video uploaded successfully. Transcript generation started in background.");
+      toast.success("Video uploaded. Transcript generation started.");
+      await refreshVideos();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to upload video");
+      const message = err instanceof Error ? err.message : "Failed to upload video";
+      setError(message);
+      toast.error(message);
     } finally {
       setLoading(false);
     }
@@ -171,10 +228,12 @@ export function InstructorCourses() {
         secureUrl: draft.secureUrl,
       });
       setSuccess("Video updated successfully");
-      const refreshed = await apiClient.get(`/videos/course/${videoCourseId}`);
-      setVideos(Array.isArray(refreshed) ? refreshed : []);
+      toast.success("Video updated successfully");
+      await refreshVideos();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to update video");
+      const message = err instanceof Error ? err.message : "Failed to update video";
+      setError(message);
+      toast.error(message);
     } finally {
       setLoading(false);
     }
@@ -186,12 +245,106 @@ export function InstructorCourses() {
       setError("");
       await apiClient.delete(`/videos/${videoId}`);
       setSuccess("Video deleted successfully");
-      const refreshed = await apiClient.get(`/videos/course/${videoCourseId}`);
-      setVideos(Array.isArray(refreshed) ? refreshed : []);
+      toast.success("Video deleted successfully");
+      await refreshVideos();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to delete video");
+      const message = err instanceof Error ? err.message : "Failed to delete video";
+      setError(message);
+      toast.error(message);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleGenerateTranscript = async (videoId: string) => {
+    setError("");
+    setSuccess("");
+    setTranscriptLoadingByVideo((prev) => ({ ...prev, [videoId]: true }));
+
+    try {
+      const response = await apiClient.post(`/generate-transcript/${videoId}`);
+      const generated = Boolean(response?.generated);
+      setSuccess(generated ? "Transcript generated successfully" : "Transcript already exists");
+      toast.success(generated ? "Transcript generated successfully" : "Transcript already exists");
+      await refreshVideos();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to generate transcript";
+      setError(message);
+      toast.error(message);
+    } finally {
+      setTranscriptLoadingByVideo((prev) => ({ ...prev, [videoId]: false }));
+    }
+  };
+
+  const toggleTranscriptViewer = async (videoId: string) => {
+    const isOpen = Boolean(transcriptViewerByVideo[videoId]);
+    if (isOpen) {
+      setTranscriptViewerByVideo((prev) => ({ ...prev, [videoId]: false }));
+      return;
+    }
+
+    setTranscriptViewerByVideo((prev) => ({ ...prev, [videoId]: true }));
+
+    if (transcriptByVideo[videoId]) {
+      return;
+    }
+
+    setTranscriptLoadingByVideo((prev) => ({ ...prev, [videoId]: true }));
+    try {
+      const data = await apiClient.get(`/transcript/${videoId}`);
+      setTranscriptByVideo((prev) => ({
+        ...prev,
+        [videoId]: {
+          videoId: String(data?.videoId ?? videoId),
+          fullText: String(data?.fullText ?? ""),
+          segments: Array.isArray(data?.segments)
+            ? data.segments.map((segment: Partial<TranscriptSegment>) => ({
+                text: String(segment?.text ?? ""),
+                startTime: Number(segment?.startTime ?? 0),
+                endTime: Number(segment?.endTime ?? 0),
+              }))
+            : [],
+        },
+      }));
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to load transcript";
+      setError(message);
+      toast.error(message);
+      setTranscriptViewerByVideo((prev) => ({ ...prev, [videoId]: false }));
+    } finally {
+      setTranscriptLoadingByVideo((prev) => ({ ...prev, [videoId]: false }));
+    }
+  };
+
+  const searchTranscript = async (videoId: string) => {
+    const query = String(transcriptSearchByVideo[videoId] ?? "").trim();
+    if (!query) {
+      setTranscriptSearchResultsByVideo((prev) => ({ ...prev, [videoId]: [] }));
+      return;
+    }
+
+    setTranscriptLoadingByVideo((prev) => ({ ...prev, [videoId]: true }));
+    try {
+      const data = await apiClient.get(
+        `/search-transcript?query=${encodeURIComponent(query)}&videoId=${encodeURIComponent(videoId)}`,
+      );
+
+      const first = Array.isArray(data?.results) ? data.results[0] : null;
+      const matches = Array.isArray(first?.matches)
+        ? first.matches.map((segment: Partial<TranscriptSegment>) => ({
+            text: String(segment?.text ?? ""),
+            startTime: Number(segment?.startTime ?? 0),
+            endTime: Number(segment?.endTime ?? 0),
+          }))
+        : [];
+
+      setTranscriptSearchResultsByVideo((prev) => ({ ...prev, [videoId]: matches }));
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Transcript search failed";
+      setError(message);
+      toast.error(message);
+    } finally {
+      setTranscriptLoadingByVideo((prev) => ({ ...prev, [videoId]: false }));
     }
   };
 
@@ -312,6 +465,16 @@ export function InstructorCourses() {
             <h4 className="text-base">Course Videos (CRUD)</h4>
             {videos.map((video) => (
               <div key={video.id} className="border border-border rounded-lg p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-sm text-muted-foreground">Video ID: {video.id}</p>
+                  <span
+                    className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${getTranscriptBadgeClasses(
+                      video.transcriptStatus,
+                    )}`}
+                  >
+                    Transcript: {video.transcriptStatus || "not-generated"}
+                  </span>
+                </div>
                 <Input
                   placeholder="Title"
                   value={editVideo[video.id]?.title ?? ""}
@@ -345,6 +508,9 @@ export function InstructorCourses() {
                     }
                   />
                 </div>
+                {video.transcriptStatus === "failed" && video.transcriptError && (
+                  <p className="text-xs text-destructive">Transcript error: {video.transcriptError}</p>
+                )}
                 <div className="flex gap-2">
                   <Button type="button" variant="outline" disabled={loading} onClick={() => handleUpdateVideo(video.id)}>
                     Update
@@ -352,7 +518,78 @@ export function InstructorCourses() {
                   <Button type="button" variant="destructive" disabled={loading} onClick={() => handleDeleteVideo(video.id)}>
                     Delete
                   </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={Boolean(transcriptLoadingByVideo[video.id])}
+                    onClick={() => void handleGenerateTranscript(video.id)}
+                  >
+                    {transcriptLoadingByVideo[video.id] ? "Generating..." : "Generate Transcript"}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={Boolean(transcriptLoadingByVideo[video.id])}
+                    onClick={() => void toggleTranscriptViewer(video.id)}
+                  >
+                    {transcriptViewerByVideo[video.id] ? "Hide Transcript" : "View Transcript"}
+                  </Button>
                 </div>
+
+                {transcriptViewerByVideo[video.id] && (
+                  <div className="rounded-lg border border-border p-3 space-y-3 bg-background/40">
+                    <div className="flex items-center gap-2">
+                      <Input
+                        placeholder="Search transcript"
+                        value={transcriptSearchByVideo[video.id] ?? ""}
+                        onChange={(event) =>
+                          setTranscriptSearchByVideo((prev) => ({
+                            ...prev,
+                            [video.id]: event.target.value,
+                          }))
+                        }
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={Boolean(transcriptLoadingByVideo[video.id])}
+                        onClick={() => void searchTranscript(video.id)}
+                      >
+                        {transcriptLoadingByVideo[video.id] ? "Searching..." : "Search"}
+                      </Button>
+                    </div>
+
+                    {!!(transcriptSearchResultsByVideo[video.id] ?? []).length && (
+                      <div className="space-y-2">
+                        {(transcriptSearchResultsByVideo[video.id] ?? []).map((segment, index) => (
+                          <div key={`${video.id}-match-${index}`} className="rounded-md border border-border p-2">
+                            <p className="text-xs text-muted-foreground">
+                              {formatTime(segment.startTime)} - {formatTime(segment.endTime)}
+                            </p>
+                            <p className="text-sm">{segment.text}</p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="max-h-64 overflow-y-auto rounded-md border border-border p-2">
+                      {(transcriptByVideo[video.id]?.segments ?? []).map((segment, index) => (
+                        <div key={`${video.id}-segment-${index}`} className="mb-2 rounded-md border border-border p-2">
+                          <p className="text-xs text-muted-foreground">
+                            {formatTime(segment.startTime)} - {formatTime(segment.endTime)}
+                          </p>
+                          <p className="text-sm">{segment.text}</p>
+                        </div>
+                      ))}
+
+                      {!(transcriptByVideo[video.id]?.segments?.length ?? 0) && (
+                        <p className="text-sm text-muted-foreground">
+                          Transcript is not available yet for this video.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
             ))}
             {!videos.length && <p className="text-sm text-muted-foreground">No videos uploaded yet for this course.</p>}

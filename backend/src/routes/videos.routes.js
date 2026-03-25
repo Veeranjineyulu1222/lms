@@ -3,24 +3,105 @@ import { asyncHandler } from "../utils/async-handler.js";
 import { requireAuth, requireRoles } from "../middleware/auth.js";
 import { createDoc, getDoc, listDocs, updateDoc } from "../utils/firestore.js";
 import { upload, uploadVideoBuffer } from "../services/cloudinary.service.js";
+import { generateAndStoreTranscript } from "../services/transcription.js";
+import { isDirectCloudinaryMp4Url } from "../services/video-url.service.js";
 import { videoProgressSchema } from "../utils/validators.js";
 
 const router = Router();
 
 router.use(requireAuth);
 
-const syncEnrollmentProgress = async (studentId, videoId) => {
-  const video = await getDoc("videos", videoId);
-  if (!video?.courseId) {
+const isUnsupportedStreamingPageUrl = (videoUrl) => {
+  try {
+    const parsed = new URL(videoUrl);
+    const host = parsed.hostname.toLowerCase();
+    return (
+      host.includes("youtube.com") ||
+      host.includes("youtu.be") ||
+      host.includes("vimeo.com") ||
+      host.includes("dailymotion.com")
+    );
+  } catch {
+    return false;
+  }
+};
+
+const validateExternalVideoUrl = async (videoUrl) => {
+  let parsedUrl;
+  try {
+    parsedUrl = new URL(videoUrl);
+  } catch {
+    return { ok: false, message: "Invalid videoUrl" };
+  }
+
+  if (!["http:", "https:"].includes(parsedUrl.protocol)) {
+    return { ok: false, message: "videoUrl must be an http/https URL" };
+  }
+
+  if (isUnsupportedStreamingPageUrl(videoUrl)) {
+    return {
+      ok: false,
+      message:
+        "videoUrl must be a direct downloadable media file (mp4/webm/mov). YouTube/Vimeo page URLs are not supported.",
+    };
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+
+  try {
+    const response = await fetch(videoUrl, {
+      method: "GET",
+      redirect: "follow",
+      signal: controller.signal,
+      headers: {
+        "user-agent": "lms-validator/1.0",
+        accept: "video/*,application/octet-stream;q=0.9,*/*;q=0.1",
+        range: "bytes=0-1023",
+      },
+    });
+
+    if (!response.ok) {
+      return { ok: false, message: `videoUrl could not be fetched. HTTP ${response.status}` };
+    }
+
+    const contentType = String(response.headers.get("content-type") || "").toLowerCase();
+    const isVideoLikeContentType =
+      !contentType ||
+      contentType.startsWith("video/") ||
+      contentType.startsWith("application/octet-stream") ||
+      contentType.startsWith("binary/octet-stream");
+
+    if (!isVideoLikeContentType) {
+      return {
+        ok: false,
+        message: `videoUrl is not a direct video stream (content-type: ${contentType || "unknown"})`,
+      };
+    }
+
+    return { ok: true };
+  } catch (error) {
+    return {
+      ok: false,
+      message: `Unable to validate videoUrl: ${error?.name === "AbortError" ? "request timeout" : (error?.message || "unknown error")}`,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
+const syncEnrollmentProgress = async (studentId, videoId, courseIdHint = null) => {
+  const resolvedCourseId = courseIdHint || (await getDoc("videos", videoId))?.courseId;
+  if (!resolvedCourseId) {
     return;
   }
 
-  const courseVideos = (await listDocs("videos", [["courseId", "==", video.courseId]])).filter(
+  const courseVideos = (await listDocs("videos", [["courseId", "==", resolvedCourseId]])).filter(
     (item) => !item.isDeleted,
   );
 
   const enrollments = await listDocs("enrollments", [
-    ["courseId", "==", video.courseId],
+    ["courseId", "==", resolvedCourseId],
     ["studentId", "==", studentId],
   ]);
 
@@ -35,8 +116,17 @@ const syncEnrollmentProgress = async (studentId, videoId) => {
   }
 
   const videoIdSet = new Set(courseVideos.map((item) => item.id));
-  const allProgress = await listDocs("video_progress", [["studentId", "==", studentId]]);
-  const completedVideos = allProgress.filter(
+  const scopedProgress = await listDocs("video_progress", [
+    ["studentId", "==", studentId],
+    ["courseId", "==", resolvedCourseId],
+  ]);
+
+  // Fallback for older records written before courseId was persisted in video_progress.
+  const progressPool = scopedProgress.length
+    ? scopedProgress
+    : await listDocs("video_progress", [["studentId", "==", studentId]]);
+
+  const completedVideos = progressPool.filter(
     (item) => videoIdSet.has(item.videoId) && Boolean(item.antiSkipPassed),
   ).length;
 
@@ -70,27 +160,36 @@ router.post(
     }
 
     let secureUrl = "";
-    let cloudinaryPublicId = null;
+    let cloudinaryPublicId = "";
     let resolvedTitle = req.body.title;
 
     if (providedVideoUrl) {
-      try {
-        const parsed = new URL(providedVideoUrl);
-        if (!["http:", "https:"].includes(parsed.protocol)) {
-          return res.status(400).json({ message: "videoUrl must be an http/https URL" });
-        }
-      } catch {
-        return res.status(400).json({ message: "Invalid videoUrl" });
+      const validation = await validateExternalVideoUrl(providedVideoUrl);
+      if (!validation.ok) {
+        return res.status(400).json({ message: validation.message });
+      }
+      if (!isDirectCloudinaryMp4Url(providedVideoUrl)) {
+        return res.status(422).json({ error: "Invalid video data" });
       }
       secureUrl = providedVideoUrl;
+      cloudinaryPublicId = `external-${Date.now()}`;
       resolvedTitle = resolvedTitle || "External Video";
     } else {
       const uploadResult = await uploadVideoBuffer(
         req.file.buffer,
         `${Date.now()}-${req.file.originalname}`,
       );
-      secureUrl = uploadResult.secure_url;
-      cloudinaryPublicId = uploadResult.public_id;
+      secureUrl = String(uploadResult.secure_url || "").trim();
+      cloudinaryPublicId = String(uploadResult.public_id || "").trim();
+
+      if (!cloudinaryPublicId || cloudinaryPublicId.toLowerCase() === "null") {
+        return res.status(500).json({ error: "Transcription failed" });
+      }
+
+      if (!secureUrl || !isDirectCloudinaryMp4Url(secureUrl)) {
+        return res.status(500).json({ error: "Transcription failed" });
+      }
+
       resolvedTitle = resolvedTitle || req.file.originalname;
     }
 
@@ -101,11 +200,17 @@ router.post(
       durationSec: Number(req.body.durationSec ?? 0),
       cloudinaryPublicId,
       secureUrl,
+      invalidVideoData: false,
+      invalidVideoReason: null,
       antiSkipEnabled: true,
       ...(req.body.lessonId ? { lessonId: req.body.lessonId } : {}),
     };
 
     const video = await createDoc("videos", videoPayload);
+
+    void generateAndStoreTranscript(video.id).catch((error) => {
+      console.error(`Transcript generation failed for video ${video.id}:`, error?.message || error);
+    });
 
     res.status(201).json(video);
   }),
@@ -150,6 +255,16 @@ router.patch(
       return res.status(400).json({ message: "No valid fields provided" });
     }
 
+    if (updates.secureUrl) {
+      if (!isDirectCloudinaryMp4Url(updates.secureUrl)) {
+        return res.status(422).json({ error: "Invalid video data" });
+      }
+      const validation = await validateExternalVideoUrl(updates.secureUrl);
+      if (!validation.ok) {
+        return res.status(400).json({ message: validation.message });
+      }
+    }
+
     const updated = await updateDoc("videos", req.params.videoId, updates);
     res.json(updated);
   }),
@@ -183,6 +298,11 @@ router.post(
   requireRoles("student"),
   asyncHandler(async (req, res) => {
     const payload = videoProgressSchema.parse(req.body);
+    const video = await getDoc("videos", payload.videoId);
+
+    if (!video || video.isDeleted || !video.courseId) {
+      return res.status(404).json({ message: "Video not found" });
+    }
 
     const progressDocId = `${req.user.uid}_${payload.videoId}`;
 
@@ -191,6 +311,7 @@ router.post(
       {
         ...payload,
         studentId: req.user.uid,
+        courseId: video.courseId,
         resumeAt: payload.watchedSeconds,
         antiSkipPassed: payload.antiSkipPassed && payload.watchedSeconds <= payload.totalSeconds,
         completed:
@@ -200,7 +321,7 @@ router.post(
       progressDocId,
     );
 
-    await syncEnrollmentProgress(req.user.uid, payload.videoId);
+    await syncEnrollmentProgress(req.user.uid, payload.videoId, video.courseId);
 
     res.status(201).json(progress);
   }),
@@ -235,7 +356,11 @@ router.post(
       await updateDoc("video_progress", progress[0].id, { antiSkipPassed: passed });
     }
 
-    await syncEnrollmentProgress(req.user.uid, req.params.videoId);
+    await syncEnrollmentProgress(
+      req.user.uid,
+      req.params.videoId,
+      progress[0]?.courseId ? String(progress[0].courseId) : null,
+    );
 
     res.json({ antiSkipPassed: passed });
   }),

@@ -22,6 +22,25 @@ type VideoProgress = {
   completed: boolean;
 };
 
+type TranscriptSegment = {
+  text: string;
+  startTime: number;
+  endTime: number;
+};
+
+type TranscriptData = {
+  videoId: string;
+  fullText: string;
+  segments: TranscriptSegment[];
+};
+
+type ChatMode = "explain" | "summary" | "doubt";
+
+type ChatMessage = {
+  role: "user" | "assistant";
+  text: string;
+};
+
 const isEmbeddableIframeUrl = (url: string) => {
   const lower = url.toLowerCase();
   return lower.includes("youtube.com") || lower.includes("youtu.be") || lower.includes("vimeo.com");
@@ -30,6 +49,13 @@ const isEmbeddableIframeUrl = (url: string) => {
 const PROGRESS_SYNC_INTERVAL_SEC = 5;
 const MAX_ALLOWED_PLAYBACK_RATE = 2;
 const MAX_SEEK_VIOLATIONS_BEFORE_BLOCK = 5;
+
+const formatTime = (seconds: number) => {
+  const safe = Math.max(0, Math.floor(seconds));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+};
 
 const asProgress = (value: unknown): VideoProgress => {
   const item = value as Partial<VideoProgress> | null;
@@ -62,6 +88,17 @@ export function StudentVideoPlayer() {
   const [violationCount, setViolationCount] = useState(0);
   const [hardBlocked, setHardBlocked] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [currentPlaybackTime, setCurrentPlaybackTime] = useState(0);
+  const [transcript, setTranscript] = useState<TranscriptData | null>(null);
+  const [transcriptLoading, setTranscriptLoading] = useState(false);
+  const [transcriptError, setTranscriptError] = useState("");
+  const [transcriptSearchQuery, setTranscriptSearchQuery] = useState("");
+  const [transcriptMatches, setTranscriptMatches] = useState<TranscriptSegment[]>([]);
+  const [chatMode, setChatMode] = useState<ChatMode>("explain");
+  const [chatInput, setChatInput] = useState("");
+  const [chatLoading, setChatLoading] = useState(false);
+  const [chatError, setChatError] = useState("");
+  const [chatHistory, setChatHistory] = useState<ChatMessage[]>([]);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -207,6 +244,45 @@ export function StudentVideoPlayer() {
     void loadProgress();
   }, [currentVideoId]);
 
+  useEffect(() => {
+    const loadTranscript = async () => {
+      if (!currentVideoId) {
+        setTranscript(null);
+        setTranscriptMatches([]);
+        return;
+      }
+
+      setTranscriptLoading(true);
+      setTranscriptError("");
+      setTranscriptMatches([]);
+      setTranscriptSearchQuery("");
+      setChatHistory([]);
+      setChatError("");
+
+      try {
+        const data = await apiClient.get(`/transcript/${currentVideoId}`);
+        setTranscript({
+          videoId: String(data?.videoId ?? currentVideoId),
+          fullText: String(data?.fullText ?? ""),
+          segments: Array.isArray(data?.segments)
+            ? data.segments.map((segment: Partial<TranscriptSegment>) => ({
+                text: String(segment?.text ?? "").trim(),
+                startTime: Number(segment?.startTime ?? 0),
+                endTime: Number(segment?.endTime ?? 0),
+              }))
+            : [],
+        });
+      } catch (err) {
+        setTranscript(null);
+        setTranscriptError(err instanceof Error ? err.message : "Transcript is not available yet.");
+      } finally {
+        setTranscriptLoading(false);
+      }
+    };
+
+    void loadTranscript();
+  }, [currentVideoId]);
+
   const handleLoadedMetadata = async () => {
     if (!videoRef.current || !currentVideo) return;
 
@@ -224,6 +300,7 @@ export function StudentVideoPlayer() {
 
     const currentTime = videoRef.current.currentTime;
     const totalSeconds = videoRef.current.duration || currentVideo.durationSec || 1;
+    setCurrentPlaybackTime(currentTime);
 
     maxWatchedRef.current = Math.max(maxWatchedRef.current, currentTime);
     setCurrentProgress((prev) => ({
@@ -369,6 +446,79 @@ export function StudentVideoPlayer() {
     setCurrentVideoId(videoId);
   };
 
+  const activeTranscriptIndex = useMemo(() => {
+    if (!transcript?.segments?.length) {
+      return -1;
+    }
+
+    return transcript.segments.findIndex(
+      (segment) => currentPlaybackTime >= segment.startTime && currentPlaybackTime <= segment.endTime,
+    );
+  }, [transcript, currentPlaybackTime]);
+
+  const seekToTimestamp = (startTime: number) => {
+    if (!videoRef.current || isEmbeddableIframeUrl(currentVideo?.secureUrl || "")) {
+      return;
+    }
+
+    allowProgrammaticSeekRef.current = true;
+    videoRef.current.currentTime = Math.max(0, startTime);
+    setCurrentPlaybackTime(Math.max(0, startTime));
+  };
+
+  const searchTranscript = async () => {
+    const query = transcriptSearchQuery.trim();
+    if (!query) {
+      setTranscriptMatches([]);
+      return;
+    }
+
+    try {
+      const response = await apiClient.get(
+        `/search-transcript?query=${encodeURIComponent(query)}&videoId=${encodeURIComponent(currentVideoId)}`,
+      );
+
+      const firstResult = Array.isArray(response?.results) ? response.results[0] : null;
+      const matches = Array.isArray(firstResult?.matches)
+        ? firstResult.matches.map((match: Partial<TranscriptSegment>) => ({
+            text: String(match?.text ?? "").trim(),
+            startTime: Number(match?.startTime ?? 0),
+            endTime: Number(match?.endTime ?? 0),
+          }))
+        : [];
+
+      setTranscriptMatches(matches);
+    } catch (err) {
+      setTranscriptMatches([]);
+      setTranscriptError(err instanceof Error ? err.message : "Transcript search failed");
+    }
+  };
+
+  const submitChat = async () => {
+    const question = chatInput.trim();
+    if (!question) return;
+
+    setChatLoading(true);
+    setChatError("");
+
+    try {
+      setChatHistory((prev) => [...prev, { role: "user", text: question }]);
+      setChatInput("");
+
+      const response = await apiClient.post("/chat", {
+        userQuery: question,
+        videoId: currentVideoId || undefined,
+        mode: chatMode,
+      });
+
+      setChatHistory((prev) => [...prev, { role: "assistant", text: String(response?.answer ?? "") }]);
+    } catch (err) {
+      setChatError(err instanceof Error ? err.message : "Chat request failed");
+    } finally {
+      setChatLoading(false);
+    }
+  };
+
   return (
     <DashboardLayout role="student">
       <div className="p-8 space-y-6">
@@ -472,6 +622,130 @@ export function StudentVideoPlayer() {
               </button>
             ))}
             {!videos.length && <p className="text-sm text-muted-foreground">No lessons yet.</p>}
+          </div>
+        </div>
+
+        <div className="grid gap-6 xl:grid-cols-2">
+          <div className="bg-card rounded-xl border border-border shadow-sm p-6 space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="text-lg">Transcript</h3>
+              {!isEmbeddableIframeUrl(currentVideo?.secureUrl || "") && (
+                <p className="text-xs text-muted-foreground">Current: {formatTime(currentPlaybackTime)}</p>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2">
+              <input
+                value={transcriptSearchQuery}
+                onChange={(event) => setTranscriptSearchQuery(event.target.value)}
+                placeholder="Search transcript keyword"
+                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+              />
+              <Button type="button" variant="outline" onClick={() => void searchTranscript()}>
+                Search
+              </Button>
+            </div>
+
+            {transcriptLoading && <p className="text-sm text-muted-foreground">Loading transcript...</p>}
+            {transcriptError && <p className="text-sm text-destructive">{transcriptError}</p>}
+
+            {!!transcriptMatches.length && (
+              <div className="space-y-2 rounded-lg border border-border p-3">
+                <p className="text-sm font-medium">Search matches</p>
+                <div className="space-y-2 max-h-36 overflow-y-auto">
+                  {transcriptMatches.map((segment, index) => (
+                    <button
+                      key={`${segment.startTime}-${index}`}
+                      type="button"
+                      className="w-full text-left rounded-md border border-border p-2 hover:bg-accent"
+                      onClick={() => seekToTimestamp(segment.startTime)}
+                    >
+                      <p className="text-xs text-muted-foreground">
+                        {formatTime(segment.startTime)} - {formatTime(segment.endTime)}
+                      </p>
+                      <p className="text-sm">{segment.text}</p>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+              {(transcript?.segments ?? []).map((segment, index) => (
+                <button
+                  key={`${segment.startTime}-${segment.endTime}-${index}`}
+                  type="button"
+                  className={`w-full text-left rounded-md border p-2 transition-colors ${
+                    activeTranscriptIndex === index
+                      ? "border-primary bg-primary/10"
+                      : "border-border hover:bg-accent"
+                  }`}
+                  onClick={() => seekToTimestamp(segment.startTime)}
+                >
+                  <p className="text-xs text-muted-foreground">
+                    {formatTime(segment.startTime)} - {formatTime(segment.endTime)}
+                  </p>
+                  <p className="text-sm">{segment.text}</p>
+                </button>
+              ))}
+
+              {!transcriptLoading && !(transcript?.segments?.length ?? 0) && !transcriptError && (
+                <p className="text-sm text-muted-foreground">
+                  Transcript is not generated yet for this video.
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="bg-card rounded-xl border border-border shadow-sm p-6 space-y-4">
+            <h3 className="text-lg">AI Assistant</h3>
+
+            <div className="flex flex-wrap gap-2">
+              {([
+                { value: "explain", label: "Explain this video" },
+                { value: "doubt", label: "Ask doubt" },
+                { value: "summary", label: "Summarize" },
+              ] as const).map((item) => (
+                <Button
+                  key={item.value}
+                  type="button"
+                  variant={chatMode === item.value ? "default" : "outline"}
+                  onClick={() => setChatMode(item.value)}
+                >
+                  {item.label}
+                </Button>
+              ))}
+            </div>
+
+            <div className="space-y-2 max-h-72 overflow-y-auto rounded-lg border border-border p-3 bg-background">
+              {chatHistory.map((message, index) => (
+                <div key={`${message.role}-${index}`} className="space-y-1">
+                  <p className="text-xs uppercase text-muted-foreground">{message.role}</p>
+                  <p className="text-sm whitespace-pre-wrap">{message.text}</p>
+                </div>
+              ))}
+              {!chatHistory.length && (
+                <p className="text-sm text-muted-foreground">
+                  Ask questions about this video. Responses use transcript context when available.
+                </p>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <textarea
+                value={chatInput}
+                onChange={(event) => setChatInput(event.target.value)}
+                placeholder="Type your question"
+                rows={4}
+                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+              />
+              <div className="flex items-center justify-between gap-2">
+                {chatError && <p className="text-sm text-destructive">{chatError}</p>}
+                <Button type="button" onClick={() => void submitChat()} disabled={chatLoading}>
+                  {chatLoading ? "Thinking..." : "Send"}
+                </Button>
+              </div>
+            </div>
           </div>
         </div>
 

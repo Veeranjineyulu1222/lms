@@ -14,8 +14,16 @@ const saveBackendToken = (token: string) => {
   localStorage.setItem("token", token);
 };
 
+const saveCachedUser = (user: SyncedUser) => {
+  localStorage.setItem("auth_user", JSON.stringify(user));
+};
+
 const clearBackendToken = () => {
   localStorage.removeItem("token");
+};
+
+const clearCachedUser = () => {
+  localStorage.removeItem("auth_user");
 };
 
 const firebaseLogin = async (user: User, role?: UserRole) => {
@@ -28,6 +36,7 @@ const firebaseLogin = async (user: User, role?: UserRole) => {
   })) as { token: string; user: SyncedUser };
 
   saveBackendToken(response.token);
+  saveCachedUser(response.user);
   return response.user;
 };
 
@@ -59,21 +68,6 @@ const verifyFaceDescriptor = async (descriptor: number[]) => {
   }>;
 };
 
-const verifyOrEnrollFaceDescriptor = async (descriptor: number[]) => {
-  try {
-    return await verifyFaceDescriptor(descriptor);
-  } catch (error) {
-    if (
-      error instanceof Error &&
-      error.message.toLowerCase().includes("face authentication is not enrolled")
-    ) {
-      await enrollFaceDescriptorWithRetry(descriptor);
-      return verifyFaceDescriptor(descriptor);
-    }
-    throw error;
-  }
-};
-
 export type UserRole = "admin" | "instructor" | "student";
 
 export interface SyncedUser {
@@ -95,6 +89,8 @@ const getCurrentProfile = async () => {
 
 const faceMismatchMessage =
   "Face verification mismatch. Do not try to log in to another user's account.";
+const faceNotEnrolledMessage =
+  "User not found. Please create your account first, then sign in.";
 export const instructorRejectedMessage =
   "Admin rejected your instructor request please try again";
 
@@ -118,10 +114,25 @@ export const authService = {
     }
 
     if (!isAdmin) {
-      const verification = await verifyOrEnrollFaceDescriptor(descriptor as number[]);
+      let verification;
+      try {
+        verification = await verifyFaceDescriptor(descriptor as number[]);
+      } catch (error) {
+        if (
+          error instanceof Error &&
+          error.message.toLowerCase().includes("face authentication is not enrolled")
+        ) {
+          await signOut(firebaseAuth);
+          clearBackendToken();
+          clearCachedUser();
+          throw new Error(faceNotEnrolledMessage);
+        }
+        throw error;
+      }
       if (!verification.matched) {
         await signOut(firebaseAuth);
         clearBackendToken();
+        clearCachedUser();
         throw new Error(faceMismatchMessage);
       }
     }
@@ -165,6 +176,7 @@ export const authService = {
       }
       await signOut(firebaseAuth);
       clearBackendToken();
+      clearCachedUser();
       throw error;
     }
   },
@@ -193,6 +205,7 @@ export const authService = {
       }
       await signOut(firebaseAuth);
       clearBackendToken();
+      clearCachedUser();
       throw error;
     }
   },
@@ -215,10 +228,25 @@ export const authService = {
     }
 
     if (!isAdmin) {
-      const verification = await verifyOrEnrollFaceDescriptor(descriptor as number[]);
+      let verification;
+      try {
+        verification = await verifyFaceDescriptor(descriptor as number[]);
+      } catch (error) {
+        if (
+          error instanceof Error &&
+          error.message.toLowerCase().includes("face authentication is not enrolled")
+        ) {
+          await signOut(firebaseAuth);
+          clearBackendToken();
+          clearCachedUser();
+          throw new Error(faceNotEnrolledMessage);
+        }
+        throw error;
+      }
       if (!verification.matched) {
         await signOut(firebaseAuth);
         clearBackendToken();
+        clearCachedUser();
         throw new Error(faceMismatchMessage);
       }
     }
@@ -228,6 +256,17 @@ export const authService = {
 
   async logout() {
     clearBackendToken();
+    clearCachedUser();
     await signOut(firebaseAuth);
+  },
+
+  getCachedUser() {
+    try {
+      const raw = localStorage.getItem("auth_user");
+      if (!raw) return null;
+      return JSON.parse(raw) as SyncedUser;
+    } catch {
+      return null;
+    }
   },
 };

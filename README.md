@@ -44,8 +44,25 @@ From project root:
   - `CLOUDINARY_CLOUD_NAME=<your-cloudinary-cloud-name>`
   - `CLOUDINARY_API_KEY=738147692623442`
   - `CLOUDINARY_API_SECRET=<your-cloudinary-api-secret>`
+  - `GROQ_API_KEY=<your-groq-api-key>`
+  - `GROQ_MODEL=llama-3.1-8b-instant`
+  - `WHISPER_COMMAND=whisper`
+  - `WHISPER_MODEL=base`
+  - `FFMPEG_PATH=ffmpeg`
 4. Start backend:
   - `npm run dev:backend`
+
+### Whisper local setup (required for transcription)
+
+1. Install FFmpeg and ensure `ffmpeg` is available in terminal.
+2. Install Python 3.10+.
+3. Install Whisper locally:
+  - `pip install -U openai-whisper`
+4. Verify tools:
+  - `whisper --help`
+  - `ffmpeg -version`
+
+When a video is uploaded, backend now auto-triggers transcription in background.
 
 Production backend notes:
 - Keep `CLIENT_URLS` set in Render so CORS explicitly allows the deployed frontend domain.
@@ -100,6 +117,8 @@ Production backend notes:
 - `enrollments`
 - `videos`
 - `video_progress`
+- `video_transcripts`
+- `chat_daily_usage`
 - `quizzes`
 - `questions`
 - `quiz_attempts`
@@ -122,6 +141,10 @@ Production backend notes:
 - `/api/rewards`
 - `/api/payments`
 - `/api/activity`
+- `/api/generate-transcript/:videoId`
+- `/api/transcript/:videoId`
+- `/api/search-transcript?query=...&videoId=...`
+- `/api/chat`
 
 Health check:
 - `GET /api/health`

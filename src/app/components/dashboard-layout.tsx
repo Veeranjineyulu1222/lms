@@ -1,6 +1,8 @@
 import { ReactNode, useEffect, useState } from "react";
 import { apiClient } from "../lib/api-client";
 import { Sidebar } from "./sidebar";
+import { StudentChatbotWidget } from "./student-chatbot-widget";
+import { authService } from "../lib/auth-service";
 
 interface DashboardLayoutProps {
   role: "admin" | "instructor" | "student";
@@ -9,21 +11,33 @@ interface DashboardLayoutProps {
 
 export function DashboardLayout({ role, children }: DashboardLayoutProps) {
   const [reviewBlocked, setReviewBlocked] = useState(false);
+  const [resolvedRole, setResolvedRole] = useState<"admin" | "instructor" | "student">(role);
 
   useEffect(() => {
-    if (role !== "instructor") {
-      return;
-    }
-
     let active = true;
+
+    const cached = authService.getCachedUser();
+    if (cached?.role && active) {
+      setResolvedRole(cached.role);
+      setReviewBlocked(cached.role === "instructor" && cached.status !== "active");
+
+      if (cached.role !== "instructor") {
+        return () => {
+          active = false;
+        };
+      }
+    }
 
     const loadProfile = async () => {
       try {
         const me = (await apiClient.get("/auth/me")) as { role?: string; status?: string };
         if (!active) return;
-        setReviewBlocked(me?.role === "instructor" && me?.status !== "active");
+        const nextRole = (me?.role || role) as "admin" | "instructor" | "student";
+        setResolvedRole(nextRole);
+        setReviewBlocked(nextRole === "instructor" && me?.status !== "active");
       } catch {
         if (!active) return;
+        setResolvedRole(role);
         setReviewBlocked(false);
       }
     };
@@ -35,7 +49,7 @@ export function DashboardLayout({ role, children }: DashboardLayoutProps) {
     };
   }, [role]);
 
-  if (role === "instructor" && reviewBlocked) {
+  if (resolvedRole === "instructor" && reviewBlocked) {
     return (
       <div className="min-h-screen flex items-center justify-center px-6">
         <div className="w-full max-w-xl rounded-xl border border-border bg-card p-8 text-center shadow-sm">
@@ -49,10 +63,11 @@ export function DashboardLayout({ role, children }: DashboardLayoutProps) {
 
   return (
     <div className="flex h-screen overflow-hidden">
-      <Sidebar role={role} />
+      <Sidebar role={resolvedRole} />
       <main className="flex-1 overflow-auto">
         {children}
       </main>
+      {resolvedRole === "student" && <StudentChatbotWidget />}
     </div>
   );
 }
