@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "./ui/button";
 import { faceAuth } from "../lib/face-auth";
+import { captureFaceDescriptor, isFaceAuthEnabled } from "../lib/face-auth-feature";
 
 interface FaceAuthCaptureProps {
   title: string;
@@ -19,6 +20,7 @@ export function FaceAuthCapture({
   disabled = false,
   onDescriptorReady,
 }: FaceAuthCaptureProps) {
+  const faceAuthEnabled = isFaceAuthEnabled();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const [cameraReady, setCameraReady] = useState(false);
@@ -42,6 +44,11 @@ export function FaceAuthCapture({
   };
 
   useEffect(() => {
+    if (!faceAuthEnabled) {
+      setStatus("Face authentication is disabled.");
+      return;
+    }
+
     let mounted = true;
 
     const init = async () => {
@@ -69,11 +76,20 @@ export function FaceAuthCapture({
           return;
         }
 
-        setStatus(
-          error instanceof Error
-            ? error.message
-            : "Could not initialize face capture.",
-        );
+        if (error instanceof DOMException && error.name === "NotAllowedError") {
+          setStatus("Camera permission denied. Allow webcam access and retry.");
+          return;
+        }
+        if (error instanceof DOMException && error.name === "NotFoundError") {
+          setStatus("No webcam found. Connect a camera to use face authentication.");
+          return;
+        }
+        if (error instanceof DOMException && error.name === "NotReadableError") {
+          setStatus("Webcam is busy. Close other camera apps and retry.");
+          return;
+        }
+
+        setStatus(error instanceof Error ? error.message : "Could not initialize face capture.");
       }
     };
 
@@ -83,7 +99,7 @@ export function FaceAuthCapture({
       mounted = false;
       stopActiveStream();
     };
-  }, []);
+  }, [faceAuthEnabled]);
 
   const captureFace = async () => {
     if (!videoRef.current) {
@@ -97,7 +113,10 @@ export function FaceAuthCapture({
     setStatus("Capturing face and generating secure descriptor...");
     try {
       const image = faceAuth.captureSnapshot(videoRef.current);
-      const descriptor = await faceAuth.captureDescriptor(videoRef.current, sampleCount);
+      const descriptor = await captureFaceDescriptor(videoRef.current, sampleCount);
+      if (!descriptor) {
+        throw new Error("Face authentication is disabled.");
+      }
       setPreviewImage(image);
       setPendingDescriptor(descriptor);
       onDescriptorReady(descriptor);
@@ -199,6 +218,7 @@ export function FaceAuthCapture({
   }, [cameraReady, autoCaptureReady, busy, disabled, previewImage]);
 
   return (
+    !faceAuthEnabled ? null :
     <div className="space-y-3 rounded-xl border border-border p-4 bg-card/40">
       <div>
         <h3 className="text-sm font-medium">{title}</h3>

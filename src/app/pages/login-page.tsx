@@ -7,10 +7,12 @@ import { authService, instructorRejectedMessage } from "../lib/auth-service";
 import { getRoleHomeRoute } from "../lib/role-route";
 import { FaceAuthCapture } from "../components/face-auth-capture";
 import { toast } from "sonner";
+import { isFaceAuthEnabled } from "../lib/face-auth-feature";
 
 type SignInMethod = "email" | "google";
 
 export function LoginPage() {
+  const FACE_AUTH_ENABLED = isFaceAuthEnabled();
   const navigate = useNavigate();
   const [method, setMethod] = useState<SignInMethod | null>(null);
   const [email, setEmail] = useState("");
@@ -23,14 +25,18 @@ export function LoginPage() {
     event.preventDefault();
     setError("");
 
-    if (!faceDescriptor || faceDescriptor.length !== 128) {
+    if (FACE_AUTH_ENABLED && (!faceDescriptor || faceDescriptor.length !== 128)) {
       setError("Please capture and accept your face photo before sign-in.");
       return;
     }
 
     setLoading(true);
     try {
-      const user = await authService.signInWithEmail(email, password, faceDescriptor);
+      const user = await authService.signInWithEmail(
+        email,
+        password,
+        FACE_AUTH_ENABLED ? (faceDescriptor ?? undefined) : undefined,
+      );
       toast.success("Login successful");
       navigate(getRoleHomeRoute(user.role, user.status));
     } catch (err) {
@@ -49,14 +55,17 @@ export function LoginPage() {
   const handleGoogleLogin = async () => {
     setError("");
 
-    if (!faceDescriptor || faceDescriptor.length !== 128) {
+    if (FACE_AUTH_ENABLED && (!faceDescriptor || faceDescriptor.length !== 128)) {
       setError("Please capture and accept your face photo before Google sign-in.");
       return;
     }
 
     setLoading(true);
     try {
-      const user = await authService.signInWithGoogle("student", faceDescriptor);
+      const user = await authService.signInWithGoogle(
+        "student",
+        FACE_AUTH_ENABLED ? (faceDescriptor ?? undefined) : undefined,
+      );
       toast.success("Login successful");
       navigate(getRoleHomeRoute(user.role, user.status));
     } catch (err) {
@@ -154,17 +163,19 @@ export function LoginPage() {
                   />
                 </div>
 
-                <FaceAuthCapture
-                  title="Face Verification"
-                  description="Capture and accept your face photo before email sign-in."
-                  captureLabel="Capture Face For Email Login"
-                  disabled={loading}
-                  onDescriptorReady={setFaceDescriptor}
-                />
+                {FACE_AUTH_ENABLED && (
+                  <FaceAuthCapture
+                    title="Face Verification"
+                    description="Capture and accept your face photo before email sign-in."
+                    captureLabel="Capture Face For Email Login"
+                    disabled={loading}
+                    onDescriptorReady={setFaceDescriptor}
+                  />
+                )}
               </>
             )}
 
-            {method === "google" && (
+            {method === "google" && FACE_AUTH_ENABLED && (
               <FaceAuthCapture
                 title="Face Verification"
                 description="Capture and accept your face photo before Google sign-in."
@@ -189,7 +200,7 @@ export function LoginPage() {
                 <Button
                   className="w-full h-12"
                   type="submit"
-                  disabled={loading || !faceDescriptor}
+                  disabled={loading || (FACE_AUTH_ENABLED && !faceDescriptor)}
                 >
                   {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Signing In...</> : "Sign In"}
                 </Button>
@@ -200,7 +211,7 @@ export function LoginPage() {
                   className="w-full h-12"
                   type="button"
                   onClick={handleGoogleLogin}
-                  disabled={loading || !faceDescriptor}
+                  disabled={loading || (FACE_AUTH_ENABLED && !faceDescriptor)}
                 >
                   {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Signing In...</> : "Sign In with Google"}
                 </Button>

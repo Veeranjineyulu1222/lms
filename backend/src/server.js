@@ -9,6 +9,7 @@ validateRuntimeConfig();
 
 const app = express();
 const localhostOriginPattern = /^http:\/\/localhost:\d+$/;
+const productionOriginPattern = /^https?:\/\/([a-z0-9-]+\.)*easysmartlearningwithveeru\.tech$/i;
 const normalizeOrigin = (value = "") => String(value).trim().replace(/\/+$/, "");
 const allowedOrigins = new Set(env.clientUrls.map(normalizeOrigin));
 
@@ -20,15 +21,21 @@ const corsOptions = {
 
     const normalizedOrigin = normalizeOrigin(origin);
 
-    if (allowedOrigins.has(normalizedOrigin) || localhostOriginPattern.test(normalizedOrigin)) {
+    if (
+      allowedOrigins.has(normalizedOrigin) ||
+      localhostOriginPattern.test(normalizedOrigin) ||
+      productionOriginPattern.test(normalizedOrigin)
+    ) {
       return callback(null, true);
     }
 
-    return callback(new Error(`CORS blocked for origin: ${normalizedOrigin}`));
+    console.warn(`[CORS] blocked origin: ${normalizedOrigin}`);
+    return callback(null, false);
   },
   credentials: true,
   methods: ["GET", "HEAD", "PUT", "PATCH", "POST", "DELETE", "OPTIONS"],
-  allowedHeaders: ["Content-Type", "Authorization"],
+  allowedHeaders: ["Content-Type", "Authorization", "Accept", "Origin", "X-Requested-With"],
+  optionsSuccessStatus: 204,
 };
 
 app.use(cors(corsOptions));

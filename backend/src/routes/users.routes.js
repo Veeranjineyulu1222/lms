@@ -2,6 +2,7 @@ import { Router } from "express";
 import { asyncHandler } from "../utils/async-handler.js";
 import { requireAuth, requireRoles } from "../middleware/auth.js";
 import { auth as firebaseAuth } from "../lib/firebase-admin.js";
+import { sendInstructorApprovalEmail, sendInstructorRejectionEmail } from "../services/email.service.js";
 import { createDoc, deleteDoc, getDoc, listDocs, updateDoc } from "../utils/firestore.js";
 
 const router = Router();
@@ -75,6 +76,12 @@ router.patch(
       approvedBy: req.user.uid,
     });
 
+    try {
+      void sendInstructorApprovalEmail({ recipient: updated.email, instructorName: updated.displayName });
+    } catch (err) {
+      console.error("Failed to send instructor approval email", err);
+    }
+
     res.json(updated);
   }),
 );
@@ -93,6 +100,12 @@ router.patch(
       rejectedAt: new Date().toISOString(),
       rejectedBy: req.user.uid,
     });
+
+    try {
+      void sendInstructorRejectionEmail({ recipient: updated.email, instructorName: updated.displayName });
+    } catch (err) {
+      console.error("Failed to send instructor rejection email", err);
+    }
 
     res.json(updated);
   }),

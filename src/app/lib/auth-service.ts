@@ -9,6 +9,7 @@ import {
 } from "firebase/auth";
 import { apiClient } from "./api-client";
 import { firebaseAuth, googleProvider } from "./firebase";
+import { isFaceAuthEnabled, verifyFace } from "./face-auth-feature";
 
 const saveBackendToken = (token: string) => {
   localStorage.setItem("token", token);
@@ -60,14 +61,6 @@ const enrollFaceDescriptorWithRetry = async (descriptor: number[], retries = 3) 
   throw lastError instanceof Error ? lastError : new Error("Face enrollment failed");
 };
 
-const verifyFaceDescriptor = async (descriptor: number[]) => {
-  return apiClient.post("/auth/face-verify", { descriptor }) as Promise<{
-    matched: boolean;
-    distance: number;
-    threshold: number;
-  }>;
-};
-
 export type UserRole = "admin" | "instructor" | "student";
 
 export interface SyncedUser {
@@ -106,17 +99,18 @@ export const authService = {
     }
 
     const isAdmin = profile?.role === "admin";
+    const faceAuthEnabled = isFaceAuthEnabled();
 
-    if (!isAdmin && (!descriptor || descriptor.length !== 128)) {
+    if (faceAuthEnabled && !isAdmin && (!descriptor || descriptor.length !== 128)) {
       await signOut(firebaseAuth);
       clearBackendToken();
       throw new Error("Face verification is required for email sign-in.");
     }
 
-    if (!isAdmin) {
+    if (faceAuthEnabled && !isAdmin) {
       let verification;
       try {
-        verification = await verifyFaceDescriptor(descriptor as number[]);
+        verification = await verifyFace(descriptor as number[]);
       } catch (error) {
         if (
           error instanceof Error &&
@@ -160,10 +154,11 @@ export const authService = {
       });
 
       const user = await firebaseLogin(result.user, params.role);
+      const faceAuthEnabled = isFaceAuthEnabled();
 
-      if (params.descriptor?.length === 128) {
+      if (faceAuthEnabled && params.descriptor?.length === 128) {
         await enrollFaceDescriptorWithRetry(params.descriptor);
-      } else {
+      } else if (faceAuthEnabled) {
         throw new Error("Face enrollment is required during sign-up.");
       }
 
@@ -189,10 +184,11 @@ export const authService = {
 
     try {
       const user = await firebaseLogin(result.user, params.role);
+      const faceAuthEnabled = isFaceAuthEnabled();
 
-      if (params.descriptor?.length === 128) {
+      if (faceAuthEnabled && params.descriptor?.length === 128) {
         await enrollFaceDescriptorWithRetry(params.descriptor);
-      } else {
+      } else if (faceAuthEnabled) {
         throw new Error("Face enrollment is required during Google sign-up.");
       }
 
@@ -221,16 +217,17 @@ export const authService = {
     }
 
     const isAdmin = profile?.role === "admin";
-    if (!isAdmin && (!descriptor || descriptor.length !== 128)) {
+    const faceAuthEnabled = isFaceAuthEnabled();
+    if (faceAuthEnabled && !isAdmin && (!descriptor || descriptor.length !== 128)) {
       await signOut(firebaseAuth);
       clearBackendToken();
       throw new Error("Face verification is required for Google sign-in.");
     }
 
-    if (!isAdmin) {
+    if (faceAuthEnabled && !isAdmin) {
       let verification;
       try {
-        verification = await verifyFaceDescriptor(descriptor as number[]);
+        verification = await verifyFace(descriptor as number[]);
       } catch (error) {
         if (
           error instanceof Error &&

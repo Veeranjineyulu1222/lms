@@ -175,6 +175,7 @@ router.post(
         recipient: student.email,
         courseTitle: course.title,
         role: student.role,
+        courseId: req.params.id,
       });
     } catch (error) {
       console.error("Enrollment email failed", error);

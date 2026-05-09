@@ -7,10 +7,12 @@ import { authService, UserRole } from "../lib/auth-service";
 import { getRoleHomeRoute } from "../lib/role-route";
 import { FaceAuthCapture } from "../components/face-auth-capture";
 import { toast } from "sonner";
+import { isFaceAuthEnabled } from "../lib/face-auth-feature";
 
 type SignupMethod = "email" | "google";
 
 export function SignupPage() {
+  const FACE_AUTH_ENABLED = isFaceAuthEnabled();
   const navigate = useNavigate();
   const [method, setMethod] = useState<SignupMethod | null>(null);
   const [roleConfirmed, setRoleConfirmed] = useState(false);
@@ -31,7 +33,7 @@ export function SignupPage() {
       return;
     }
 
-    if (!faceDescriptor || faceDescriptor.length !== 128) {
+    if (FACE_AUTH_ENABLED && (!faceDescriptor || faceDescriptor.length !== 128)) {
       setError("Please capture your face before creating the account.");
       return;
     }
@@ -45,7 +47,7 @@ export function SignupPage() {
         firstName,
         lastName,
         role,
-        descriptor: faceDescriptor,
+        descriptor: FACE_AUTH_ENABLED ? (faceDescriptor ?? undefined) : undefined,
       });
       toast.success("Account created successfully");
       navigate(getRoleHomeRoute(user.role, user.status));
@@ -64,7 +66,7 @@ export function SignupPage() {
       return;
     }
 
-    if (!faceDescriptor || faceDescriptor.length !== 128) {
+    if (FACE_AUTH_ENABLED && (!faceDescriptor || faceDescriptor.length !== 128)) {
       setError("Please capture and accept your face photo before continuing.");
       return;
     }
@@ -74,7 +76,7 @@ export function SignupPage() {
     try {
       const user = await authService.signUpWithGoogle({
         role,
-        descriptor: faceDescriptor,
+        descriptor: FACE_AUTH_ENABLED ? (faceDescriptor ?? undefined) : undefined,
       });
       toast.success("Account created successfully");
       navigate(getRoleHomeRoute(user.role, user.status));
@@ -252,17 +254,19 @@ export function SignupPage() {
                   />
                 </div>
 
-                <FaceAuthCapture
-                  title="Face Enrollment"
-                  description="Capture and accept your face photo to finish signup."
-                  captureLabel="Capture Face For Signup"
-                  disabled={loading}
-                  onDescriptorReady={setFaceDescriptor}
-                />
+                {FACE_AUTH_ENABLED && (
+                  <FaceAuthCapture
+                    title="Face Enrollment"
+                    description="Capture and accept your face photo to finish signup."
+                    captureLabel="Capture Face For Signup"
+                    disabled={loading}
+                    onDescriptorReady={setFaceDescriptor}
+                  />
+                )}
               </>
             )}
 
-            {method === "google" && roleConfirmed && (
+            {method === "google" && roleConfirmed && FACE_AUTH_ENABLED && (
               <>
                 <FaceAuthCapture
                   title="Face Enrollment"
@@ -298,7 +302,7 @@ export function SignupPage() {
                 <Button
                   className="w-full h-12"
                   type="submit"
-                  disabled={loading || !faceDescriptor}
+                  disabled={loading || (FACE_AUTH_ENABLED && !faceDescriptor)}
                 >
                   {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Creating Account...</> : "Create Account"}
                 </Button>
@@ -309,7 +313,7 @@ export function SignupPage() {
                   className="w-full h-12"
                   type="button"
                   onClick={handleGoogleSignup}
-                  disabled={loading || !faceDescriptor}
+                  disabled={loading || (FACE_AUTH_ENABLED && !faceDescriptor)}
                 >
                   {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Creating Google Account...</> : "Create Account with Google"}
                 </Button>

@@ -9,6 +9,7 @@ import {
   syncUserSchema,
 } from "../utils/validators.js";
 import { getDoc } from "../utils/firestore.js";
+import { sendLoginNotification } from "../services/email.service.js";
 import { auth, db } from "../lib/firebase-admin.js";
 import { env } from "../config/env.js";
 
@@ -150,6 +151,18 @@ router.post(
       role: user.role,
       status: user.status,
     });
+
+    try {
+      void sendLoginNotification({
+        recipient: user.email,
+        device: req.get("user-agent") || undefined,
+        ip: req.ip || req.headers["x-forwarded-for"] || undefined,
+        time: user.lastLoginAt,
+        securityLink: env.clientUrl ? `${env.clientUrl}/account/security` : undefined,
+      });
+    } catch (err) {
+      console.error("Failed to send login notification", err);
+    }
 
     return res.json({ token, user });
   }),

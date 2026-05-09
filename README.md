@@ -20,9 +20,31 @@ From project root:
 
 Optional frontend env:
 - `VITE_API_BASE_URL=http://localhost:5000/api`
+- `VITE_FACE_AUTH_ENABLED=false`
 
 Production frontend env:
 - `VITE_API_BASE_URL=https://api.easysmartlearningwithveeru.tech/api`
+- `VITE_FACE_AUTH_ENABLED=false`
+
+### Face auth feature flag (frontend)
+
+- Set `VITE_FACE_AUTH_ENABLED=true` to enforce face enrollment and face verification.
+- Set `VITE_FACE_AUTH_ENABLED=false` to bypass all face auth checks and UI.
+
+When disabled:
+- Webcam capture UI is hidden on login/signup.
+- Face descriptor capture/verification is skipped.
+- Email/password and Google auth continue normally through Firebase.
+
+When enabled:
+- Signup requires face capture and descriptor enrollment.
+- Login requires face capture and backend face verification.
+
+Vercel setup:
+1. Open your Vercel project.
+2. Go to `Settings -> Environment Variables`.
+3. Add `VITE_FACE_AUTH_ENABLED` with value `false` (or `true` to re-enable).
+4. Redeploy the project so the build picks up the new value.
 
 ## 2) Backend setup
 

@@ -2,6 +2,7 @@ import { Router } from "express";
 import { asyncHandler } from "../utils/async-handler.js";
 import { requireAuth, requireRoles } from "../middleware/auth.js";
 import { createDoc, getDoc, listDocs, updateDoc } from "../utils/firestore.js";
+import { sendProgressUpdateEmail, sendCourseCompletedEmail } from "../services/email.service.js";
 import { upload, uploadVideoBuffer } from "../services/cloudinary.service.js";
 import { generateAndStoreTranscript } from "../services/transcription.js";
 import { isDirectCloudinaryMp4Url } from "../services/video-url.service.js";
@@ -131,13 +132,45 @@ const syncEnrollmentProgress = async (studentId, videoId, courseIdHint = null) =
   ).length;
 
   const progressPercent = Math.min(100, Math.round((completedVideos / totalVideos) * 100));
+  const oldProgress = enrollments[0].progressPercent ?? 0;
 
-  await updateDoc("enrollments", enrollments[0].id, {
+  const updated = await updateDoc("enrollments", enrollments[0].id, {
     progressPercent,
     ...(progressPercent >= 100
       ? { completedAt: new Date().toISOString() }
       : { completedAt: null }),
   });
+
+  try {
+    // Send progress update if percent increased
+    if (progressPercent > (oldProgress || 0)) {
+      const student = await getDoc("users", enrollments[0].studentId);
+      const course = await getDoc("courses", resolvedCourseId);
+      if (student && course) {
+        void sendProgressUpdateEmail({
+          recipient: student.email,
+          courseTitle: course.title,
+          progressPercent,
+          courseId: course.id,
+        });
+      }
+    }
+
+    // If completed now, send completion email
+    if (progressPercent >= 100 && (oldProgress || 0) < 100) {
+      const student = await getDoc("users", enrollments[0].studentId);
+      const course = await getDoc("courses", resolvedCourseId);
+      if (student && course) {
+        void sendCourseCompletedEmail({
+          recipient: student.email,
+          courseTitle: course.title,
+          completedAt: updated.completedAt,
+        });
+      }
+    }
+  } catch (err) {
+    console.error("Failed sending progress/completion email", err);
+  }
 };
 
 router.post(
